@@ -1,0 +1,237 @@
+# GTA-style Swarm Project — Architecture & Contracts
+
+Pure front-end, Three.js r128 (`lib/three.min.js`, global `THREE`), plain `<script>` tags (NO ES modules, must work from file://).
+All art is procedural geometry. No external assets, no network.
+
+## Files and owners (each agent edits ONLY its own files)
+| Agent    | Files                    |
+|----------|--------------------------|
+| Orchestrator | `index.html`, `js/main.js`, `ARCHITECTURE.md` |
+| World    | `js/world.js`            |
+| Vehicle  | `js/vehicle.js`          |
+| Player   | `js/player.js`           |
+| AI       | `js/ai.js`               |
+| UI       | `js/ui.js`, `style.css`  |
+| Audio    | `js/audio.js`            |
+
+## Module pattern
+Each file is an IIFE that registers: `Game.modules.<name> = { init(game), update(dt, game) }` and also exposes its public API as `Game.<name>`
+(e.g. `Game.world = {...}`). `main.js` calls `init` of every module in order: world, vehicle, player, ai, ui, audio, then each frame `update` in the same order (dt in seconds, clamped to 0.05).
+A module must tolerate other modules being missing (use `if (Game.x)` guards) so it can be tested alone.
+
+## Global `window.Game` (created by main.js BEFORE modules load; main.js loads LAST)
+Because modules load before main.js, `index.html` defines first, in an inline script: `window.Game = { modules:{}, state:{}, events:{...} }`. main.js fills in `scene, camera, renderer, input`.
+```
+Game.scene, Game.camera (PerspectiveCamera), Game.renderer, Game.input
+Game.input = { keys:{} /* by event.code e.g. 'KeyW' */, mouseDX, mouseDY (reset each frame), mouseDown:boolean, locked:boolean }
+Game.on(evt, fn) / Game.emit(evt, data)
+Game.state = {
+  running:false,            // true after Start pressed
+  time: 0,                  // seconds since start
+  player: { pos:THREE.Vector3, yaw:0, hp:100, maxHp:100, money:0, wanted:0 /*0-5*/, vehicle:null /*vehicle obj or null*/, alive:true },
+  vehicles: [],             // all vehicle objects (see Vehicle)
+  peds: [],                 // pedestrian objects (see AI)
+  cops: [],                 // police on foot (see AI)
+  timeOfDay: 0.35           // 0..1 (World updates it, UI/Audio may read it)
+}
+Game.addMoney(n), Game.damagePlayer(n, source), Game.setWanted(level)   // provided by main.js
+Game.start()  // called by UI start button; sets state.running, requests pointer lock, emits 'start'
+```
+## Events (Game.emit / Game.on)
+`start`, `shoot {pos:Vector3, dir:Vector3}`, `hit {pos, target}`, `pedKilled {ped}`, `copKilled {cop}`, `crime {severity:1-3}`, `wantedChanged {level}`, `vehicleEntered {vehicle}`, `vehicleExited {vehicle}`, `vehicleCrash {vehicle, speed}`, `playerDied`, `playerRespawn`, `moneyChanged {money}`, `explosion {pos}`
+
+## World API (`Game.world`)
+- `size` = 600 (city spans x,z in [-300,300]); ground is flat at y=0, ocean beyond +x beach edge is cosmetic (x>260 is sand then water, impassable beyond x=290 via collider).
+- `colliders`: array of axis-aligned boxes `{minX,maxX,minZ,maxZ,h}` (buildings, walls). Other modules use `Game.world.collide(x,z,r)` -> returns `{x,z,nx,nz,pen}` push-out info or null.
+- `roads`: array of closed loops; each loop `[{x,z},...]` of waypoints (counter-clockwise, lane center) usable by AI traffic. `Game.world.randomRoadPoint()` -> `{x,z,yaw}`; `Game.world.randomSidewalkPoint()` -> `{x,z}`.
+- `spawnPoints.player` = `{x,z,yaw}`.
+- World updates sun light, sky color, fog and `Game.state.timeOfDay` (one full day = 240 s).
+- Provides lights itself (hemisphere + directional) and adds everything to `Game.scene`.
+
+## Vehicle API (`Game.vehicle`)
+Vehicle object: `{ mesh:THREE.Group, pos:Vector3, yaw, speed, hp, maxHp, type, driver:null|'player'|'ai'|'cop', control:{throttle:-1..1, steer:-1..1, brake:0..1}, radius, isCop:boolean, dead:boolean }`
+- `Game.vehicle.spawn(type, x, z, yaw, opts) -> vehicle` ; types: `'sedan','sports','suv','truck','police'`. Pushes into `Game.state.vehicles`.
+- `Game.vehicle.update` integrates physics for ALL vehicles using each one's `control` (arcade physics: accel, drag, steering scaled with speed, handbrake, collisions with `Game.world.collide` and other vehicles, crashes emit `vehicleCrash` and reduce hp; hp<=0 -> burning/wreck, `dead=true`, emit `explosion`).
+- Player driving: Vehicle module reads `Game.input.keys` (W/S/A/D, Space = handbrake) ONLY when `v.driver==='player'`, writing into `v.control`.
+- `Game.vehicle.tryEnter()` — enters nearest non-dead vehicle within 4 m of player (sets `state.player.vehicle`, `driver='player'`, emits `vehicleEntered`; if car had AI driver, driver is thrown out). `Game.vehicle.exit()` — exits to the left side, emits `vehicleExited`.
+- `Game.vehicle.damage(v, amount)`.
+- Vehicles run over peds: Vehicle checks `Game.state.peds`/`cops` within `radius` when `|speed|>5` and calls `ped.takeHit(30+speed*3, 'vehicle')`.
+
+## Player API (`Game.player`)
+- Third-person capsule/box-limb character mesh, WASD move relative to camera, Shift sprint, Space jump, mouse look (pointer lock; if not locked, mouse drag), chase camera (also follows vehicle when `state.player.vehicle`, with speed-based distance).
+- `F` calls `Game.vehicle.tryEnter()` / `Game.vehicle.exit()`.
+- Left mouse fires a pistol/rifle (hitscan raycast against `state.peds`, `state.cops`, vehicles); crosshair aim zoom with right mouse. Emits `shoot`, calls `target.takeHit(dmg,'player')` on peds/cops, `Game.vehicle.damage` on vehicles. Reload with R (12 ammo clip, infinite reserve) — expose `Game.player.ammo={clip,max}`.
+- Collision with `Game.world.collide`. On hp<=0: ragdoll/fall, emits `playerDied`, respawns after 3 s at spawn with `hp=maxHp`, loses 10% money, wanted=0, emits `playerRespawn`.
+- Keeps `Game.state.player.pos/yaw` in sync every frame (position = feet).
+
+## AI API (`Game.ai`)
+- Pedestrians: object `{mesh,pos,yaw,hp,radius,alive,takeHit(dmg,source),state:'walk'|'flee'|'dead'}` walking sidewalk waypoints, fleeing from gunshots/vehicles. ~40 peds active near the player (spawn/despawn by distance).
+- Traffic: ~15 AI cars via `Game.vehicle.spawn(...)` with `driver='ai'`, following `Game.world.roads` loops, stopping for obstacles ahead.
+- Crimes: shooting near/killing ped => `crime` event => `Game.setWanted`. Wanted decays after 20 s with no crimes out of sight. Wanted 1-5 stars: cops on foot (`state.cops`, objects like peds, `takeHit`) and police cars (`type:'police'`, `driver:'cop'`, `isCop:true`) chase and ram/shoot player; more stars = more units. Cops shoot player (`Game.damagePlayer`). Killing a cop adds $ and increases wanted.
+- Dead peds drop cash pickups ($10-$50) which player collects by walking over them (AI module owns pickups).
+
+## UI (`ui.js`, `style.css`)
+DOM overlay: start screen ("GTA-SWARM" title, controls list, Start button -> `Game.start()`), HUD: health bar, money, wanted stars (flashing when cops searching), ammo, speedometer when in vehicle, clock (from timeOfDay), minimap (canvas 180x180, rotates with player yaw, draws roads from `Game.world.roads`, buildings from colliders, peds/cops/vehicles dots, player arrow), crosshair, "Press F to enter vehicle" prompt, "WASTED" screen on `playerDied`, mission text banner (simple: "Reach the marker" -> cycle of 3 delivery waypoints with a glowing marker added to scene; reward $500; UI owns it), FPS counter toggle (F3).
+Must not use external fonts/images.
+
+## Audio (`audio.js`)
+Web Audio synthesis only. AudioContext created/resumed on `start`. Engine loop (oscillators pitch by speed of player vehicle), tire squeal on handbrake/high steer, gunshot (noise burst) on `shoot`, impact on `vehicleCrash`, explosion, police siren when wanted>0 (two-tone), footsteps optional, ambient city noise, simple procedurally-generated radio music loop (bass + drums + arpeggio) with M key to toggle mute. Spatial: pan/volume by distance for other-source events.
+
+## Controls
+WASD move/drive, Shift sprint, Space jump / handbrake, mouse look, LMB fire, RMB aim, R reload, F enter/exit vehicle, M mute music, F3 stats.
+
+---
+# v2 ADDENDUM — "Polish pass" (all new contracts are ADDITIVE; v1 contracts above still hold)
+
+## Shared additions (provided by main.js)
+- `Game.settings = { shadows:true, quality:'high'|'low' }`. main.js enables `renderer.shadowMap` (PCFSoft). World owns the sun `DirectionalLight` and should set `castShadow`, a ~80 m ortho shadow camera that FOLLOWS the player each frame; meshes opt in via `castShadow/receiveShadow`. Respect `Game.settings.shadows` (toggle with F4, main.js emits `settingsChanged`).
+- `Game.state.paused` (bool). main.js skips ALL module updates while paused except `ui`. `Game.pause(bool)` emits `pause {paused}`.
+- `Game.state.weather = { rain: 0..1 }` owned by World (changes slowly over time; also `Game.world.setRain(x)`), read by Audio (rain noise) and Vehicle (grip).
+- `Game.state.radio = { station:0..3, name:'' }` owned by Audio. `Game.audio.nextStation()` bound to key `KeyN` by Audio (M still mutes).
+
+## Weapons (Player owns, API `Game.player.weapons`)
+Keys 1-4 (or mouse wheel): 1 Fists (melee, F-less: left click punches), 2 Pistol, 3 SMG (auto fire), 4 Shotgun (spread, 6 pellets, pump delay). `Game.player.weapon = {id,name,clip,max,auto}`; emit `weaponChanged {weapon}`. Keep `Game.player.ammo = {clip,max}` updated for the current weapon (UI reads it). Event `shoot` gets extra `weapon` id string. Melee emits `hit` too.
+
+## Events added
+`pause`, `settingsChanged`, `weaponChanged`, `busted`, `missionComplete {reward}`, `killFeed {text}` (UI shows lines), `helicopterSpawned`, `rainChanged {rain}`.
+
+## Wanted extras (AI)
+4+ stars: police helicopter (flying object `Game.state.helis[]`, searchlight cone, circles player, shoots), 5 stars: roadblocks (2 police cars across the road ahead of the player) and tougher cops. "Busted": if player on foot is near ≥2 cops with wanted≤2 and hp>0 for 4 s -> emit `busted`, lose $200, wanted=0, respawn at spawn (Player handles respawn via `Game.player.respawn()`; AI just emits).
+Traffic should obey nothing fancy but must brake smoothly, honk (`Game.emit('honk',{pos})` — Audio plays it), use turn-signal blink on vehicle meshes optional.
+
+## Performance guard
+Target 60 fps on an integrated GPU: <=250 draw calls, shadow map 2048 max, no per-frame allocations in hot loops. Offer `Game.settings.quality==='low'` fallbacks (fewer peds/traffic, no shadows).
+
+---
+# v3 ADDENDUM — merge ideas from the reference game "霓虹港區 (Neon Harbor)"
+Reference file (read-only, do NOT copy wholesale, it uses ES modules + CDN three r160; we use r128 global): C:\Users\user\OneDrive\Desktop\index.html
+- `Game.settings.startTime` handled by World: start at dusk (timeOfDay≈0.72) so the neon look is visible at once. Key `T` (main.js) fast-forwards time of day (+0.08 each press, emits `timeSkipped`).
+- `Game.state.objective = { pos:Vector3, label:string, type } | null` is written by UI missions; UI draws the arrow; others may read it.
+
+---
+# v4 ADDENDUM — "Leonida" update: make it feel like GTA VI
+Everything is ADDITIVE; all v1–v3 contracts still hold. Modules MUST read `Game.world.size` / zones instead of hard-coding 300/260/290.
+
+## New module: Story (`js/story.js`, owner: Story agent) — load order: world, vehicle, player, ai, **story**, ui, audio
+`Game.story` / `Game.modules.story`. Owns: story missions, shops & robberies, safehouses & saving, social-media posts.
+
+## Map (World)
+- `Game.world.size` may grow (up to 900). `Game.world.zones = [{id,name,nameZh,type:'city'|'beach'|'marina'|'swamp'|'industrial'|'suburb'|'highway', minX,maxX,minZ,maxZ}]`; `Game.world.zoneAt(x,z)`.
+- Water: `Game.world.isWater(x,z)` -> bool, `Game.world.waterLevel` (y, ~ -0.3). Ocean, marina basin, swamp channels.
+- `Game.world.shops = [{id,type:'convenience'|'gun'|'clothes'|'gas', name, nameZh, door:{x,z}, counter:{x,z,yaw}}]` (storefront + counter spot outside/at entrance; no full interiors required).
+- `Game.world.safehouses = [{id,name,door:{x,z}, owner:'lucia'|'jason'|'both'}]`.
+- `Game.world.groundHeight(x,z)` stays the ground query (bridges/ramps may use it).
+
+## Characters (Player)
+- Two protagonists: `Game.player.characters = [{id:'lucia',name:'Lucia'},{id:'jason',name:'Jason'}]`, `Game.player.current` (id). Key `KeyC` switches (only when wanted==0, not in a mission-locked state) with a camera swoop; emit `characterSwitched {id}`. Each keeps its own position/outfit; money stays shared (`state.player.money`).
+- Swimming when `isWater` and not in a vehicle. Vault over low obstacles optional.
+- Weapon wheel: HOLD `KeyQ` on foot -> `Game.state.weaponWheel = {open:true, hover:index}`; main.js slows time via `Game.state.timeScale` (0.25 while open). Release selects. (In a vehicle Q is still the turn signal.)
+- Interact key: `KeyG` (shops, safehouses, robberies) — Story listens; Player must not use G.
+
+## Vehicles
+New types: `'motorbike'` (2 wheels, lean, rider visible), `'boat'` (water only: floats on `waterLevel`, bobbing, wake), `'convertible'`. A car driving into deep water sinks and is destroyed slowly; boats on land stop. AI traffic must not spawn boats on roads (Vehicle exposes `Game.vehicle.isBoat(type)`); Story/AI may spawn boats at the marina.
+
+## Police search (AI)
+When wanted>0 and no cop sees the player: `Game.state.search = {x,z,r}` (last known position circle, shrinks over time); null otherwise. UI draws it on the minimap.
+
+## Social & phone
+- `Game.emit('socialPost', {author, handle, text, likes, tag})` — Story (and AI for chaos: explosions, police chases, robberies) posts to a fake social network "Swarmgram"; NPC "filming" reactions optional.
+- Phone UI (UI owns): `ArrowUp` toggles phone; apps: Map, Contacts (call -> `Game.story.startMission(id)`), Swarmgram feed, Bank, Settings. While phone open, mouse look is disabled (`Game.state.phoneOpen=true`).
+
+## Missions / objective priority
+If `Game.state.story.activeMission` is set, Story owns `Game.state.objective` and `Game.state.mission = {title, steps:[{label,done}], current, info}`; UI side jobs must pause and UI renders the mission panel from `Game.state.mission`. Otherwise UI side jobs run as before.
+
+## Keys (summary)
+WASD, Shift, Space, mouse, LMB/E fire, RMB aim, 1-4 / wheel / hold Q weapon wheel, R reload, F enter/exit, G interact, C switch character, ArrowUp phone, N radio, M mute, T skip time, Tab map, Esc/P pause, F3 stats, F4 quality, H horn, Q/Z signals (in vehicle).
+
+## Performance
+Target 60 fps on an integrated GPU: <= 300 draw calls total. Merge static meshes; share geometry/materials; LOD or cull far detail; `quality==='low'` reduces counts. Characters with more detail must MERGE body parts into few meshes (or use one shared geometry per part with InstancedMesh for crowds).
+
+---
+# v5 ADDENDUM — MULTIPLAYER ("same server, see and fight each other")
+Everything is ADDITIVE; single-player must keep working untouched when not connected. Offline play of the single HTML file still works (multiplayer is optional).
+Design: a tiny **zero-dependency Node.js relay server** (`server.js`, Node >= 18, only built-ins: http, crypto, fs, os) that (a) serves the game files over HTTP (`/` = index.html + js/lib/css, `/single` = GTA-SWARM-single.html) and (b) hosts a WebSocket endpoint at `/ws` on the same port (default 8080, env PORT). Players open `http://<server-ip>:8080`. Each player runs their OWN world/AI simulation locally (peds, traffic, cops are NOT synced — each client sees its own crowd). What IS shared: player avatars, the vehicles/boats/bikes players drive, gunfire, hits/kills, chat, scoreboard, time of day + rain.
+Load order: world, vehicle, player, ai, story, **net**, ui, audio (index.html and main.js ORDER already wired; `js/net.js` currently a placeholder to be replaced).
+
+## Wire protocol (JSON text frames over WebSocket, field names are exact)
+Client -> Server
+- `{t:'join', name:'<=16 chars', ch:'luna'|'jace', outfit:int, v:1}` first message. Server replies `welcome`.
+- `{t:'s', p:[x,y,z], yaw, an, wp, hp, veh:null|{ty,c,y,sp,ln,st}, sw}` state, sent ~15 Hz by Net while running. `an` animation: 0 idle,1 walk,2 run,3 swim,4 aim,5 dead. `wp` weapon id string. `hp` 0-100. When driving, `p`/`yaw` are the VEHICLE pose; `veh` = {ty:type string, c:paint color int, y:vehicle yaw (same as yaw), sp:speed, ln:lean, st:steer -1..1}. `sw` bool swimming.
+- `{t:'chat', text}` (<=120 chars)
+- `{t:'shoot', p:[x,y,z], d:[dx,dy,dz], wp}` fired weapon (for remote sound/tracers)
+- `{t:'hit', to:<id>, dmg, wp}` shooter-authoritative claim that I damaged player `to` (Net does ray-vs-capsule locally). Also used by vehicle ram: sender is the victim's own client for vehicle hits -> use `{t:'hit', to:<myOwnId>, dmg, wp:'vehicle', by:<driverId>}` (server treats `by` as killer, only accepts when to === sender).
+- `{t:'died', by:<id|null>, wp}` I died.
+- `{t:'ping', ts}` -> server answers `{t:'pong', ts}`.
+Server -> Client
+- `{t:'welcome', id, tick:15, max:8, players:[{id,name,ch,outfit,k,d}], env:{tod,rain}}`
+- `{t:'join', player:{id,name,ch,outfit,k,d}}`, `{t:'leave', id}`
+- `{t:'st', n:[ {id, ...same fields as client 's' except t} , ... ]}` batched snapshot ~15 Hz (only changed players, never echo a player to itself)
+- `{t:'chat', id, name, text}` (also server system lines with id:0)
+- `{t:'shoot', id, p, d, wp}` relayed to everyone except sender
+- `{t:'hit', from, dmg, wp}` sent ONLY to the victim; victim's Net calls `Game.damagePlayer(dmg, 'net')`.
+- `{t:'kill', killer, victim, kn, vn, wp}` broadcast; scores updated.
+- `{t:'score', list:[{id,name,k,d,ping}]}` every 2 s and on change.
+- `{t:'env', tod, rain}` every 3 s (server clock: tod advances 1/240 per second like the single-player day; rain as the server decides, 0..1 slowly changing). Clients ease toward it; T-skip is disabled while online (already done in main.js).
+- `{t:'err', msg}` then close, e.g. server full / bad name.
+Server rules: max 8 players; names trimmed/sanitized + made unique; ignore malformed JSON; rate limits (state <= 30/s, chat <= 1/0.7s, shoot <= 20/s, hit <= 12/s per player); plausibility: reject `hit` if dmg > 100, or sender/victim unknown/dead recently; `kill` is generated by server from `died`; ping/timeout (drop silent clients after 20 s); never crash on bad input; no player-supplied strings are ever interpreted as HTML (clients must use textContent).
+
+## Client API (Net owns `js/net.js`; UI owns the lobby/chat/HUD)
+`Game.net = { connect(urlOrHost, name), disconnect(), sendChat(text), players /*map id->{id,name,ch,pos:THREE.Vector3,yaw,hp,an,wp,veh,k,d,ping,dist}*/, id, connected(bool getter), getScores() /*sorted array*/, defaultUrl() }`
+`Game.state.net = { status:'offline'|'connecting'|'online'|'error', url, id, name, ping, count /*players online incl. me*/, error:'' }`
+Events: `netStatus {status,error}`, `netJoin {player}`, `netLeave {player}`, `netChat {id,name,text}` (system lines id 0), `netKill {killer,victim,kn,vn,wp}`, `netScore {list}`.
+Remote shots are re-emitted locally as `Game.emit('shoot', {pos:Vector3, dir:Vector3, weapon, fromAI:true, fromNet:true})` so Audio plays them and AI ignores them (AI skips `fromAI`). Do not make remote players cause local wanted levels.
+Default server URL: when the page is served over http(s) use `ws(s)://<location.host>/ws`; when opened from file:// default to `ws://localhost:8080/ws` and let the user edit it.
+
+## Keys / UI additions (UI owns)
+Enter = open chat when online (Enter sends, Esc cancels). While the chat input is focused, UI sets `Game.state.chatOpen = true`, clears `Game.input.keys` and `Game.input.mouseDown`, and the input's keydown/keyup/keypress handlers call `e.stopPropagation()` so game hotkeys do not fire. Hold B = scoreboard. Nametags (name + small hp bar, hidden beyond ~120 m or behind camera) as DOM overlay projected with Game.camera; remote players as colored dots (by id) with names on the minimap and Tab map; kill feed lines for `netKill`; chat log bottom-left (fades after 8 s). Start-screen menu gets a MULTIPLAYER entry: name field (remembered in localStorage `gtaswarm.name`), server address field (remembered `gtaswarm.server`), Connect/Cancel, status text, error text; connecting starts the game like New Game but online. A small ping/players badge while online. Update the controls list with Enter chat and B scores.
+
+## Remote avatars & vehicles (Net owns rendering of remote players)
+- On foot: build with `Game.ai.makeHuman(look)` (see ai.js: makeHuman/genLook/poseHuman; recolor shirt per player color) or a simple fallback capsule if unavailable; animate with `poseHuman`-style walk by speed; interpolate between snapshots with ~100 ms buffer, extrapolate briefly; smooth yaw. Dead players lie down/hide for 3 s. Remote players are never entries of `Game.state.peds` / `Game.state.vehicles` / `cops` (AI, Story and UI iterate those and must not see them).
+- In a vehicle: show the vehicle visual only (no physics). Vehicle owner may ADD a small exported helper to js/vehicle.js: `Game.vehicle.createVisual(type, colorHex) -> {mesh, update(dt, pose)}` built from the existing buildModel (wheels spin/steer, lean for bikes, bobbing for boats). Ghost visuals are NOT in `Game.state.vehicles`.
+- Hit detection (local, shooter-authoritative): on local `shoot` (fromAI not set, not fromNet) raycast vs remote players' capsule (radius 0.45, height 1.8; vehicle: sphere r 2); apply weapon damage table (fists 8, pistol 20, smg 12, shotgun 14 per pellet up to 45 total at point blank — read player.js for real values) and send `hit`. Vehicle ram: the VICTIM's client detects a ghost vehicle with speed > 8 within 2 m and sends the self-hit with `by`.
+- Death/respawn: when local `playerDied` fires send `died`; respawn is the existing single-player respawn.
+- Env: ease `Game.state.timeOfDay` and `Game.world.setRain`/`Game.state.weather.rain` toward server values.
+Performance: remote-player work must stay < 1 ms/frame with 8 players; no per-frame allocations in update.
+
+---
+# v6 ADDENDUM — ROOMS (host opens a room, friends join with a room code) + FULL TRADITIONAL-CHINESE UI
+Problem being fixed: v5 needed someone to run server.js; players who just opened the HTML got "cannot connect". New default: **no server to run**. The host's BROWSER is the server; guests connect to it directly with WebRTC data channels. A free public PeerJS-compatible signaling broker (`wss://0.peerjs.com/peerjs`, key `peerjs`, reachable, verified) is used ONLY to exchange connection info. The LAN `server.js` mode from v5 stays available as an "advanced" option and must keep working unchanged.
+
+## Room code
+5 chars from `ABCDEFGHJKLMNPQRSTUVWXYZ23456789` (no 0/O/1/I), shown like `K7QX2`. Broker peer id = `'gtaswarm-v6-' + code`. Input is trimmed/uppercased; O->0 style confusion not needed.
+
+## Files / ownership
+- `js/room.js` (Room agent): signaling client + RTC transport + browser-side host relay. Pure-JS, NO libraries, NO downloads: implement the broker protocol natively with `WebSocket` and `RTCPeerConnection`.
+- `js/net.js` (Room agent): add room API; everything in the v5 client API keeps working.
+- `js/ui.js`, `style.css`, `index.html` (UI agent): menus + ALL visible text in Traditional Chinese.
+- `js/story.js`, `js/ai.js`, `js/player.js`, `js/vehicle.js`, `js/world.js`, `js/audio.js`, `js/main.js` (Text agent): translate player-visible strings only.
+
+## Broker protocol (what room.js speaks; messages are JSON text)
+Get an id not needed: we choose our own id. Open `wss://0.peerjs.com/peerjs?key=peerjs&id=<peerId>&token=<random 10 chars>`; server sends `{type:'OPEN'}` (or `{type:'ID-TAKEN'}` / `{type:'INVALID-KEY'}` + close). Send `{type:'HEARTBEAT'}` every 5 s. Relay messages have the shape `{type:'OFFER'|'ANSWER'|'CANDIDATE'|'LEAVE', src:<id>, dst:<id>, payload:{...any JSON incl. sdp/candidate/connectionId}}`; the broker adds `src` for the receiver. When `dst` is not connected the broker replies `{type:'EXPIRE', src:<dst>}` => "room not found". Host registers `gtaswarm-v6-CODE`; a guest registers a random id `gtaswarm-v6-g-<8 random chars>` then sends OFFER to the host id. ICE servers: `stun:stun.l.google.com:19302`, `stun:stun1.l.google.com:19302` (no TURN). Data channel: one reliable ordered channel named `game`... **but state snapshots should use a second unreliable channel** (`ordered:false, maxRetransmits:0`, label `fast`) for type 's'/'st' messages if open, falling back to the reliable one. Each channel message = ONE JSON string, same wire protocol as the v5 ADDENDUM (join/welcome/s/st/chat/shoot/hit/died/kill/score/env/leave/err/ping/pong). Timeouts: signaling 8 s, whole join 15 s.
+
+## Host relay (inside the host's browser)
+Port the game logic of `server.js` (players map, ids, names sanitized/unique, max 8 (`MAX_PLAYERS`), 15 Hz batched `st` snapshots of changed players only, chat with rate limit, shoot relay, hit plausibility + rate limits, died->kill with scoreboard, `score` every 2 s, `env` every 3 s using the HOST's `Game.state.timeOfDay`/rain, `err` on full, 20 s idle drop, join system lines) as a transport-agnostic class `RoomRelay` with `addClient(sendFn, closeFn) -> {receive(str), close()}`. The host's own player joins through an in-memory loopback client (no RTC). Guest disconnect => `leave` broadcast + system chat line. Host leaving/closing the tab => guests get a clear error. Keep `server.js` untouched.
+
+## Client API additions (Net, `Game.net`)
+- `hostRoom(name) -> Promise<{code}>`: registers with the broker, starts the relay, joins the host as player, sets status 'online'. Rejects with a Chinese message.
+- `joinRoom(code, name) -> Promise`: connects, sends `join`, resolves when `welcome` arrives. Rejects with one of the Chinese messages below.
+- `roomCode()`, `isHost()`, `leaveRoom()` (= `disconnect()`; host leaving closes the room).
+- `Game.state.net.room = null | {code, role:'host'|'guest', count}`; `Game.state.net.status` as before ('offline'|'connecting'|'online'|'error'); `Game.state.net.error` = a Chinese message. Events as before plus `netRoom {code, role}`.
+- Error messages (Chinese, exact intent): 找不到這個房間，請確認房號 / 房間已滿（最多 8 人） / 無法連上配對服務，請檢查網路 / 連線逾時，雙方網路可能無法直連（可改用同一個 Wi-Fi 或手機熱點） / 房主已關閉房間 / 與房主的連線中斷 / 這個瀏覽器不支援多人連線 (no RTCPeerConnection) / 房號格式不正確.
+- `Game.net.connect(urlOrHost, name)` (server mode) keeps working; its errors are also Chinese.
+
+## UI (UI agent)
+Start-screen "多人連線" panel: name field; big buttons **建立房間** and **加入房間**; join shows a 5-char code input (auto-uppercase, paste friendly, Enter joins); after hosting show the room code HUGE with a **複製房號** button (navigator.clipboard with fallback) and the note "請把房號傳給朋友；房主請讓這個分頁保持在前景（不要縮小或切到別的分頁）"; live Chinese status; errors in red with the reason; a collapsed "進階：連到伺服器" section keeps the old server address field. In game: badge shows "房號 K7QX2 · 3 人 · 25ms" (click copies), pause menu shows the room code and "離開房間". Host sees a "房主" tag in the scoreboard (`Game.net.isHost()` for self; the host id is 1 by convention: `id===1`).
+
+## FULL Chinese (Traditional, 繁體中文, Taiwan wording)
+ALL player-visible text must be Traditional Chinese: menus, HUD, prompts, phone apps, mission titles/steps/dialogue/banners, side jobs, kill feed, social posts, shop/zone names, vehicle & weapon names, errors, controls. Keep short keycap labels (WASD, Shift, Tab, Esc, F...) as they are. Do NOT change code identifiers, event names, JSON field names, storage keys, ids (`'luna'`,`'jace'`, weapon ids, vehicle `type` strings, zone ids). Names: Luna=露娜, Jace=傑斯, Solara=索拉拉州, Neon Bay=霓虹灣. Weapons: 拳頭/手槍/衝鋒槍/霰彈槍. Vehicles: 轎車/跑車/休旅車/卡車/警車/肌肉車/廂型車/重機/快艇/敞篷車. Colors: 白/黑/紅/藍/綠/黃/銀/橘/紫/粉紅 etc.
+Display-vs-logic split: where code compares or maps by a visible string, add a separate display field instead of translating the key. New additive fields: `storyDialogue {speaker (unchanged English id), speakerName (Chinese display), text, duration}`; `zones[i].nameZh`, `shops[i].nameZh`, `safehouses[i].nameZh` must all exist (UI shows nameZh, falling back to name); street names shown in the district banner come from world.js and must be Chinese there. Audio must recognise speaker ids as before AND the Chinese names.
+
+---
+# v7 ADDENDUM — 畫面精緻化、玩法多元、回血、載具耐久（3 個代理）
+Ownership: **Vehicle** = js/vehicle.js, js/audio.js. **Gameplay** = js/story.js, js/player.js, js/ai.js, js/ui.js. **Graphics** = js/world.js, js/main.js, style.css, index.html. Nobody edits another's files; need a change elsewhere → add a documented event/field and tell the lead in your report.
+Rules: no downloads/external assets (all procedural); all player-visible text Traditional Chinese (Taiwan wording); do not rename ids/events/fields/storage keys; multiplayer protocol (v5/v6 addenda) unchanged — new pickups/activities are local-only, but vehicles/avatars still sync as before; save-file compatible (only add fields); keep `node --check` and tests/*.js passing; perf budget ≤300 draw calls (currently 50–100), keep software-WebGL smoke test error-free.
+Shared contracts added in v7:
+- `Game.state.player.armor` (0..maxArmor=100), absorbs 70% of damage before hp (Gameplay owns; main.js `Game.damagePlayer` is Graphics-owned and must call `Game.absorbDamage(n)` if defined: returns the hp part).
+- `Game.vehicle.repair(v, amount)`; vehicle fields `v.burning` (bool), `v.burnT` (seconds until explosion once burning, ~6–9 s, extinguished by repair or water), event `vehicleBurning {vehicle}`; `Game.vehicle.damage(v, amount, dx, dz)` keeps its signature.
+- New events (Gameplay): `pickup {kind:'health'|'armor'|'cash'|'ammo', amount}`, `activityStart/activityEnd {id,title}`.
