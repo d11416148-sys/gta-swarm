@@ -46,20 +46,30 @@
     G.state.paused = p; G.emit('pause', { paused: p });
     if (p && document.exitPointerLock) try { document.exitPointerLock(); } catch (e) {}
   };
+  // v8: 畫質 低/中/高 ('low' | 'mid' | 'high'); anything else counts as 'high'. G.quality mirrors G.settings.quality.
+  G.qualityLevels = ['low', 'mid', 'high'];
+  G.qualityNames = { low: '低', mid: '中', high: '高' };
   G.setQuality = function (q) {
-    G.settings.quality = q; G.settings.shadows = (q === 'high');
+    if (q !== 'low' && q !== 'mid') q = 'high';
+    G.settings.quality = q; G.quality = q; G.settings.shadows = (q !== 'low');
     renderer.shadowMap.enabled = G.settings.shadows;
-    renderer.setPixelRatio(q === 'high' ? Math.min(window.devicePixelRatio || 1, 2) : 1);
+    var dpr = window.devicePixelRatio || 1;
+    renderer.setPixelRatio(q === 'high' ? Math.min(dpr, 2) : (q === 'mid' ? Math.min(dpr, 1.25) : 1));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    if (G.world && G.world.setQuality) { try { G.world.setQuality(q); } catch (e) { console.error('[main] world.setQuality', e); } }
     scene.traverse(function (o) { if (o.material) { var m = Array.isArray(o.material) ? o.material : [o.material]; m.forEach(function (x) { x.needsUpdate = true; }); } });
-    G.emit('settingsChanged', G.settings);
+    try { localStorage.setItem('gta_swarm_quality', q); } catch (e) {}
+    G.emit('settingsChanged', G.settings); G.emit('qualityChanged', { quality: q });
   };
+  G.cycleQuality = function () { var o = { high: 'mid', mid: 'low', low: 'high' }; G.setQuality(o[G.settings.quality] || 'high'); };
   window.addEventListener('keydown', function (e) {
-    if (e.code === 'F4') G.setQuality(G.settings.quality === 'high' ? 'low' : 'high');
+    if (e.code === 'F4') G.cycleQuality();
     if (e.code === 'KeyT' && G.state.running && !G.state.paused && !(G.state.net && G.state.net.status === 'online')) {
       G.state.timeOfDay = (G.state.timeOfDay + 0.08) % 1; G.emit('timeSkipped', { timeOfDay: G.state.timeOfDay });
     }
     if (e.code === 'Escape' || e.code === 'KeyP') G.pause(!G.state.paused);
   });
+  G.quality = G.settings.quality;
   G.start = function () {
     if (G.state.running) return;
     G.state.running = true;
@@ -106,6 +116,7 @@
     try { m.init && m.init(G); } catch (e) { console.error('[main] init ' + n + ' failed', e); }
   });
 
+  try { var sq = localStorage.getItem('gta_swarm_quality'); if (sq === 'low' || sq === 'mid') G.setQuality(sq); } catch (e) {}
 
   // ---------- v7 screen-space polish: grade, vignette, grain, rain lens, speed lines (DOM overlays, no addons) ----------
   var FX = (function () {
@@ -130,7 +141,7 @@
     var cur = { a: '', b: 0 }, acc = 0;
     function lerp(a, b, t) { return a + (b - a) * t; }
     function update(dt) {
-      var q = G.settings.quality, low = q !== 'high';
+      var q = G.settings.quality, low = q === 'low';
       host.className = low ? 'fx-low' : '';
       var st = G.state, rn = (st.weather && st.weather.rain) || 0;
       var sy = (G.world && G.world.sunDir) ? G.world.sunDir.y : 0.8;

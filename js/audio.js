@@ -14,7 +14,7 @@
   var G = null;
   var curStation = 0, STEP = 60 / 112 / 4, outDest = null;
   var camRX = 1, camRZ = 0, camV = null;
-  var chatterT = 6, thunderCd = 10, blinkT = 0, blinkOn = false, lastHonk = 0;
+  var stepSynced = -9, chatterT = 6, thunderCd = 10, blinkT = 0, blinkOn = false, lastHonk = 0;
   var lastWanted = 0, lastMoney = null;
   var voiceEnds = [], MAXV = 26;
   var _vol = 1, _pan = 0, _d = 0;
@@ -139,19 +139,47 @@
     if (!w && G && G.player && G.player.weapon) w = G.player.weapon.id || G.player.weapon.name;
     w = String(w || 'pistol').toLowerCase();
     if (w.indexOf('fist') >= 0 || w.indexOf('punch') >= 0 || w.indexOf('melee') >= 0) return 'punch';
-    if (w.indexOf('smg') >= 0 || w.indexOf('uzi') >= 0 || w.indexOf('rifle') >= 0) return 'smg';
+    if (w.indexOf('bat') >= 0 || w.indexOf('machete') >= 0 || w.indexOf('crowbar') >= 0) return 'swing';
+    if (w.indexOf('sniper') >= 0) return 'sniper';
+    if (w.indexOf('rocket') >= 0) return 'rocket';
+    if (w.indexOf('glauncher') >= 0 || w.indexOf('gren') >= 0) return 'glauncher';
+    if (w.indexOf('flam') >= 0) return 'flame';
+    if (w.indexOf('uzi') >= 0) return 'uzi';
+    if (w.indexOf('rifle') >= 0) return 'rifle';
+    if (w.indexOf('smg') >= 0) return 'smg';
     if (w.indexOf('shot') >= 0) return 'shotgun';
     return 'pistol';
   }
   function sfxShoot(e) {
     if (!ctx) return;
     var k = weaponKind(e);
-    var sp = spatial(e && e.pos, k === 'shotgun' ? 1 : 0.4, k === 'shotgun'); if (!sp) return;
+    if (k === 'flame' || k === 'swing') return;
+    var heavy = k === 'shotgun' || k === 'sniper' || k === 'rocket' || k === 'glauncher';
+    var sp = spatial(e && e.pos, heavy ? 1 : 0.4, heavy); if (!sp) return;
     var o = sp.node;
     if (k === 'punch') {
       thump(o, 130, 45, 0.11, 0.8, 'sine');
       noiseBurst(o, 0.07, 'lowpass', 1400, 300, 0.45);
       if (Math.random() < 0.5) noiseBurst(o, 0.05, 'bandpass', 2200, 1200, 0.15, 0.002, 0.02);
+    } else if (k === 'uzi') {
+      noiseBurst(o, 0.06, 'lowpass', 8000, 900, 0.5);
+      noiseBurst(o, 0.025, 'highpass', 5500, 5500, 0.4);
+      thump(o, 420, 130, 0.045, 0.35, 'square');
+    } else if (k === 'rifle') {
+      noiseBurst(o, 0.22, 'lowpass', 6500, 380, 0.75);
+      noiseBurst(o, 0.04, 'highpass', 4000, 4000, 0.45);
+      thump(o, 180, 45, 0.14, 0.7, 'triangle');
+    } else if (k === 'sniper') {
+      noiseBurst(o, 0.9, 'lowpass', 5200, 120, 1.0, 0.002);
+      noiseBurst(o, 0.06, 'highpass', 3500, 3500, 0.6);
+      thump(o, 120, 28, 0.5, 1.0, 'sine');
+      noiseBurst(o, 1.2, 'bandpass', 700, 180, 0.25, 0.05, 0.08); // distant echo
+    } else if (k === 'rocket' || k === 'glauncher') {
+      var big = k === 'rocket';
+      noiseBurst(o, big ? 0.9 : 0.35, 'lowpass', big ? 3000 : 2200, 160, big ? 0.9 : 0.7, 0.004);
+      thump(o, big ? 110 : 150, 32, big ? 0.5 : 0.25, 0.9, 'sine');
+      if (big) noiseBurst(o, 1.4, 'bandpass', 1400, 400, 0.35, 0.05, 0.1); // motor whoosh
+      else thump(o, 700, 300, 0.08, 0.3, 'square', 0.02); // thunk
     } else if (k === 'smg') {
       noiseBurst(o, 0.1, 'lowpass', 7000, 700, 0.6);
       noiseBurst(o, 0.03, 'highpass', 4500, 4500, 0.4);
@@ -209,10 +237,15 @@
   }
   function sfxExplosion(e) {
     if (!ctx) return;
-    var sp = spatial(e && e.pos, 2, true); if (!sp) return;
-    noiseBurst(sp.node, 1.6, 'lowpass', 2500, 60, 1.0, 0.005);
-    thump(sp.node, 90, 25, 1.0, 1.0, 'sine');
-    noiseBurst(sp.node, 0.6, 'bandpass', 800, 200, 0.5, 0.01);
+    var sp = spatial(e && e.pos, 2.5, true); if (!sp) return;
+    var R = Math.max(0.5, Math.min(2, fin(e && e.radius, 8) / 8)), o = sp.node;
+    noiseBurst(o, 1.2 + 0.6 * R, 'lowpass', 2500, 60, 1.0, 0.005);
+    thump(o, 90, 25, 0.8 + 0.4 * R, 1.0, 'sine');
+    noiseBurst(o, 0.6, 'bandpass', 800, 200, 0.5, 0.01);
+    noiseBurst(o, 0.05, 'highpass', 3500, 3500, 0.5, 0.001);
+    // rolling rumble + debris patter, longer when far (echo off buildings)
+    noiseBurst(o, 2.2 * R, 'lowpass', 350, 40, 0.35, 0.15, 0.15);
+    for (var i = 0; i < 5; i++) noiseBurst(o, 0.05, 'bandpass', 1500 + Math.random() * 2500, 800, 0.08, 0.001, 0.5 + Math.random() * 1.4);
     if (sp.d < 120) sfxGlass({ pos: e && e.pos });
   }
 
@@ -243,10 +276,77 @@
     env(g, t, 0.02, 0.15, 0.4);
     o.connect(g); g.connect(sp.node); o.start(t); o.stop(t + 0.5);
   }
-  function sfxFootstep() {
+  function surfaceNow() {
+    var p = G && G.state && G.state.player;
+    if (!p || !p.pos) return 'concrete';
+    if (inWaterAt(p.pos.x, p.pos.z)) return 'water';
+    var rn = fin(G.state.weather && G.state.weather.rain, 0);
+    if (rn > 0.5) return 'wet';
+    if (G.world && typeof G.world.surfaceAt === 'function') {
+      try { var sa = G.world.surfaceAt(p.pos.x, p.pos.z); if (sa === 'grass' || sa === 'sand') return sa; if (sa === 'road' || sa === 'sidewalk') { return (zTarget === 'industrial') ? 'metal' : 'concrete'; } } catch (e) {}
+    }
+    var z = zTarget || 'city';
+    if (z === 'beach') return 'sand';
+    if (z === 'suburb' || z === 'swamp' || z === 'forest' || z === 'park') return 'grass';
+    if (z === 'industrial') return 'metal';
+    return 'concrete';
+  }
+  function sfxFootstep(run, surf) {
     if (!ctx) return;
-    var sp = spatial(null, 0.1); if (!sp) return;
-    noiseBurst(sp.node, 0.07, 'lowpass', 900 + Math.random() * 300, 300, 0.12, 0.003);
+    var sp = spatial(null, 0.1, false, null, 0.8 + 0.5 * fin(run, 0)); if (!sp) return;
+    var o = sp.node, f = 900 + Math.random() * 300;
+    surf = surf || surfaceNow();
+    if (surf === 'grass') { noiseBurst(o, 0.09, 'bandpass', 1600, 700, 0.1, 0.01, 0); }
+    else if (surf === 'sand') { noiseBurst(o, 0.13, 'lowpass', 2200, 500, 0.12, 0.02); }
+    else if (surf === 'wet' || surf === 'water') { noiseBurst(o, 0.1, 'bandpass', 1400 + Math.random() * 500, 500, 0.14, 0.004); if (Math.random() < 0.5) toneAt(o, 'sine', 700 + Math.random() * 500, ctx.currentTime + 0.03, 0.04, 0.025, null, 0.002); }
+    else if (surf === 'metal') { noiseBurst(o, 0.06, 'highpass', 2500, 2000, 0.1, 0.002); toneAt(o, 'triangle', 420 + Math.random() * 120, ctx.currentTime, 0.1, 0.04, null, 0.002); thump(o, 140, 70, 0.05, 0.1, 'sine'); }
+    else { noiseBurst(o, 0.07, 'lowpass', f, 300, 0.12, 0.003); noiseBurst(o, 0.02, 'highpass', 3200, 3200, 0.04, 0.001); }
+  }
+  // ---------- v8: weapon events (weaponSfx) ----------
+  var flameLoop = null;
+  function stopFlame() {
+    if (!flameLoop) return;
+    try { var t = ctx.currentTime; flameLoop.g.gain.cancelScheduledValues(t); flameLoop.g.gain.setTargetAtTime(0.0001, t, 0.05); flameLoop.s.stop(t + 0.3); } catch (e) {}
+    flameLoop = null;
+  }
+  function startFlame() {
+    if (!ctx || flameLoop) return;
+    var s = noiseSrc(true), f = ctx.createBiquadFilter(), g = ctx.createGain(), f2 = ctx.createBiquadFilter();
+    f.type = 'bandpass'; f.frequency.value = 500; f.Q.value = 0.8;
+    f2.type = 'lowpass'; f2.frequency.value = 2500;
+    g.gain.setValueAtTime(0.0001, ctx.currentTime); g.gain.linearRampToValueAtTime(0.4, ctx.currentTime + 0.08);
+    s.connect(f); f.connect(f2); f2.connect(g); g.connect(sfxBus); s.start(0, Math.random());
+    flameLoop = { s: s, g: g, f: f };
+  }
+  function sfxWeapon(e) {
+    if (!ctx || !e) return;
+    var k = e.kind, t = ctx.currentTime, sp, o;
+    var id = String(e.id || '');
+    if (k === 'flame') { if (e.on) startFlame(); else stopFlame(); return; }
+    var big = (id === 'rocket' || id === 'glauncher');
+    sp = spatial(e.pos, 0.5, false, null, 0.9); if (!sp) return; o = sp.node;
+    switch (k) {
+      case 'draw': noiseBurst(o, 0.05, 'bandpass', 2200, 1600, 0.12, 0.002); thump(o, 260, 160, 0.04, 0.12, 'square'); break;
+      case 'dry': toneAt(o, 'square', 1400, t, 0.02, 0.1, null, 0.001); noiseBurst(o, 0.03, 'highpass', 4000, 4000, 0.08); break;
+      case 'reload': noiseBurst(o, 0.05, 'bandpass', 1800, 1200, 0.18, 0.002); thump(o, 300, 150, 0.05, 0.14, 'square'); break;
+      case 'reload2': noiseBurst(o, 0.04, 'bandpass', 2400, 1800, 0.18, 0.002); toneAt(o, 'triangle', 900, t, 0.03, 0.06, null, 0.001); break;
+      case 'reload3': noiseBurst(o, 0.07, 'bandpass', 1500, 900, 0.22, 0.002); thump(o, 220, 90, 0.07, 0.2, 'square'); noiseBurst(o, 0.03, 'highpass', 3500, 3500, 0.12, 0.001, 0.06); break;
+      case 'bolt': noiseBurst(o, 0.05, 'bandpass', 2600, 2000, 0.22, 0.002, 0.28); thump(o, 500, 260, 0.04, 0.16, 'square', 0.3); noiseBurst(o, 0.05, 'bandpass', 1900, 1300, 0.25, 0.002, 0.5); thump(o, 380, 200, 0.05, 0.16, 'square', 0.52); break;
+      case 'swing': noiseBurst(o, 0.2, 'bandpass', 500, 2400, 0.28, 0.04); if (id === 'machete') toneAt(o, 'sine', 2800, t + 0.03, 0.12, 0.03, 1800, 0.004); break;
+      case 'punch': case 'hitflesh': thump(o, 130, 45, 0.11, 0.7, 'sine'); noiseBurst(o, 0.07, 'lowpass', 1400, 300, 0.4); if (k === 'hitflesh') noiseBurst(o, 0.05, 'lowpass', 700, 200, 0.3, 0.002, 0.03); break;
+      case 'hitveh': noiseBurst(o, 0.12, 'bandpass', 1800, 700, 0.4); toneAt(o, 'triangle', 360, t, 0.25, 0.15, 220, 0.002); toneAt(o, 'sine', 990, t, 0.3, 0.06, 700, 0.002); break;
+      case 'clang': toneAt(o, 'triangle', 1300 + Math.random() * 400, t, 0.35, 0.12, null, 0.001); toneAt(o, 'sine', 2900, t, 0.2, 0.05, null, 0.001); noiseBurst(o, 0.03, 'highpass', 4000, 4000, 0.25); break;
+      case 'throwwind': noiseBurst(o, 0.18, 'bandpass', 400, 1200, 0.12, 0.04); break;
+      case 'pin': noiseBurst(o, 0.03, 'highpass', 4200, 4200, 0.22, 0.001); toneAt(o, 'triangle', 2400, t + 0.02, 0.08, 0.1, 1700, 0.001); thump(o, 200, 120, 0.04, 0.12, 'square', 0.12); break;
+      case 'light': noiseBurst(o, 0.4, 'bandpass', 1200, 3000, 0.1, 0.02); break;
+      case 'bounce': toneAt(o, 'triangle', 700 + Math.random() * 200, t, 0.08, 0.12, 420, 0.001); noiseBurst(o, 0.03, 'bandpass', 3000, 2000, 0.12); break;
+      case 'smoke': noiseBurst(o, 1.6, 'bandpass', 3500, 900, 0.3, 0.02); noiseBurst(o, 0.05, 'lowpass', 900, 300, 0.4); thump(o, 160, 60, 0.15, 0.4, 'sine'); break;
+      case 'flash': noiseBurst(o, 0.2, 'highpass', 3000, 3000, 0.8, 0.001); toneAt(o, 'sine', 3200, t, 1.8, 0.1, 3000, 0.003); thump(o, 200, 40, 0.2, 0.7, 'sine'); break;
+      case 'bottle': noiseBurst(o, 0.12, 'highpass', 4500, 3000, 0.4, 0.001); for (var i = 0; i < 4; i++) toneAt(o, 'sine', 3000 + Math.random() * 4000, t + 0.01 + Math.random() * 0.15, 0.06, 0.05, null, 0.001); break;
+      case 'ignite': noiseBurst(o, 0.5, 'lowpass', 1800, 300, 0.45, 0.01); thump(o, 100, 40, 0.3, 0.5, 'sine'); noiseBurst(o, 1.4, 'bandpass', 900, 500, 0.12, 0.2, 0.1); break;
+      case 'syringe': noiseBurst(o, 0.08, 'bandpass', 3000, 2000, 0.1, 0.002); toneAt(o, 'triangle', 1800, t + 0.05, 0.05, 0.05, null, 0.002); break;
+      case 'inject': thump(o, 300, 200, 0.05, 0.12, 'square'); toneAt(o, 'sine', 880, t + 0.08, 0.3, 0.1, 1320, 0.01); toneAt(o, 'sine', 1320, t + 0.2, 0.3, 0.08, null, 0.01); break;
+    }
   }
   function sfxHonk(e) {
     if (!ctx) return;
@@ -1111,6 +1211,9 @@
     }
     updateSlowmo(dt);
 
+    // ---- safety: stop flame loop if weapon no longer the flamer
+    if (flameLoop) { var cw = Game.player && Game.player.weapon; if (!cw || cw.id !== 'flamer' || (p && p.alive === false)) stopFlame(); }
+
     // ---- footsteps
     if (p && p.pos && !v && !swimming) {
       if (lastStepPos) {
@@ -1119,7 +1222,7 @@
         if (dd < 3 && (p.pos.y || 0) < 0.3) {
           stepDist += dd;
           var stride = (Game.input && Game.input.keys && (Game.input.keys['ShiftLeft'] || Game.input.keys['ShiftRight'])) ? 2.2 : 1.5;
-          if (stepDist > stride) { stepDist = 0; sfxFootstep(); }
+          if (stepDist > stride) { stepDist = 0; if (ctx.currentTime - stepSynced > 1.2) sfxFootstep(); }
         } else stepDist = 0;
         lastStepPos.x = p.pos.x; lastStepPos.z = p.pos.z;
       } else lastStepPos = { x: p.pos.x, z: p.pos.z };
@@ -1442,6 +1545,8 @@
       if (Game.state) Game.state.radio = { station: 0, name: STATIONS[0].name };
       on('start', safe(function () { ensureCtx(); api.ctx = ctx; }));
       on('shoot', safe(sfxShoot));
+      on('weaponSfx', safe(sfxWeapon));
+      on('footstep', safe(function (e) { if (!ctx) return; stepSynced = ctx.currentTime; sfxFootstep(e && e.run); }));
       on('hit', safe(sfxHit));
       on('vehicleCrash', safe(sfxCrash));
       on('explosion', safe(sfxExplosion));

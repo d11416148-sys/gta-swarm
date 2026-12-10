@@ -23,7 +23,7 @@
     ['F', '上車 / 下車'], ['G', '互動（商店、安全屋存檔、搶劫）'], ['C', '切換角色'], ['↑', '手機'],
     ['N', '切換電台'], ['M', '音樂靜音'], ['T', '快轉時間（單人）'], ['TAB', '按住：看地圖'], ['ESC / P', '暫停'],
     ['F3', '效能數據'], ['F4', '畫質切換'], ['H', '按喇叭'], ['Q / Z', '方向燈（駕駛時）'],
-    ['ENTER', '聊天（連線時）'], ['B', '按住：計分板（連線時）']];
+    ['Y', '互動（路人、販賣機、提款機）'], ['I', '背包'], ['ENTER', '聊天（連線時）'], ['B', '按住：計分板（連線時）']];
   var V4 = { storyOn: false, suspended: false, selfEmit: false };
   var FF = ',"Microsoft JhengHei","PingFang TC","Noto Sans TC",sans-serif';
   var WPN_ZH = { fists: '拳頭', fist: '拳頭', pistol: '手槍', smg: '衝鋒槍', shotgun: '霰彈槍', vehicle: '撞擊', explosion: '爆炸' };
@@ -381,13 +381,13 @@
   }
 
   function toggleQuality() {
-    var q = (G.settings && G.settings.quality === 'high') ? 'low' : 'high';
-    if (G.setQuality) G.setQuality(q); else if (G.settings) G.settings.quality = q;
+    if (G.cycleQuality) G.cycleQuality();
+    else { var q = (G.settings && G.settings.quality === 'high') ? 'low' : 'high'; if (G.setQuality) G.setQuality(q); else if (G.settings) G.settings.quality = q; }
     syncGfx();
   }
   function syncGfx() {
     var q = (G.settings && G.settings.quality) || 'high';
-    if (el.gfxBtn) el.gfxBtn.textContent = '畫質：' + (q === 'high' ? '高' : '低');
+    if (el.gfxBtn) el.gfxBtn.textContent = '畫質：' + ((G.qualityNames && G.qualityNames[q]) || (q === 'high' ? '高' : '低'));
   }
   function lockPointer() { try { var c = G.renderer && G.renderer.domElement; if (c && c.requestPointerLock) c.requestPointerLock(); } catch (e) { } }
   function resume() { if (G.pause) G.pause(false); lockPointer(); }
@@ -1188,6 +1188,16 @@
     } else if (id.indexOf('shot') >= 0) {
       poly([4, 30, 40, 24, 100, 24, 116, 26, 116, 31, 100, 33, 60, 34, 40, 36, 28, 46, 14, 46, 8, 38]);
       c.fillStyle = '#b97a3c'; poly([54, 33, 82, 33, 80, 40, 56, 40]);
+    } else if (/bat|club/.test(id)) { poly([20, 30, 28, 26, 84, 22, 100, 26, 100, 34, 84, 38, 28, 34]); c.fillStyle = '#b97a3c'; poly([22, 29, 80, 25, 80, 35, 22, 33]);
+    } else if (/machete|knife|blade/.test(id)) { poly([14, 38, 22, 34, 30, 34, 36, 30, 104, 22, 108, 30, 40, 42, 30, 44]); c.fillStyle = '#444'; poly([14, 36, 34, 32, 36, 40, 16, 44]);
+    } else if (/crowbar|pry/.test(id)) { poly([16, 44, 22, 48, 100, 24, 104, 16, 96, 12, 94, 20, 20, 40]); c.fillStyle = '#c33'; poly([18, 42, 24, 46, 40, 40, 34, 36]);
+    } else if (/sniper/.test(id)) { poly([4, 36, 30, 32, 84, 28, 120, 28, 120, 33, 84, 34, 40, 40, 26, 48, 16, 48, 12, 42]); c.fillStyle = '#222'; poly([44, 18, 74, 18, 74, 26, 44, 26]);
+    } else if (/launcher|rocket|rpg/.test(id)) { poly([6, 26, 100, 22, 114, 26, 114, 34, 100, 38, 6, 36]); c.fillStyle = '#555'; poly([40, 36, 54, 36, 52, 52, 42, 52]);
+    } else if (/flame/.test(id)) { poly([54, 14, 92, 18, 112, 24, 112, 30, 92, 34, 54, 38]); c.fillStyle = '#d33'; poly([16, 14, 44, 14, 44, 48, 16, 48]);
+    } else if (/grenade|smoke|flash|bomb/.test(id)) { c.beginPath(); c.arc(60, 32, 16, 0, 6.283); c.fill(); c.stroke(); poly([54, 12, 66, 12, 66, 18, 54, 18]);
+    } else if (/molotov|bottle/.test(id)) { poly([52, 14, 64, 14, 64, 26, 74, 34, 74, 52, 42, 52, 42, 34, 52, 26]); c.fillStyle = '#ff7a2a'; poly([54, 8, 62, 8, 60, 14, 56, 14]);
+    } else if (/syringe|medic|needle/.test(id)) { poly([34, 28, 84, 28, 84, 38, 34, 38]); poly([84, 32, 108, 32, 108, 34, 84, 34]); poly([24, 25, 34, 25, 34, 41, 24, 41]);
+    } else if (/rifle|ar15|m4|assault|ak/.test(id)) { poly([6, 30, 28, 26, 88, 24, 116, 26, 116, 31, 88, 32, 70, 34, 66, 52, 56, 52, 56, 34, 34, 38, 28, 48, 18, 48, 16, 38]);
     } else { // pistol
       poly([26, 18, 92, 18, 96, 22, 96, 30, 66, 30, 62, 34, 62, 52, 48, 52, 48, 34, 44, 30, 26, 30]);
       c.fillStyle = '#222'; c.fillRect(70, 20, 22, 3);
@@ -1205,6 +1215,7 @@
     { id: 'smg', name: '衝鋒槍', clip: 30, max: 30 }, { id: 'shotgun', name: '霰彈槍', clip: 6, max: 6 }];
   function ammoStr(w) { if (!w) return ''; if (w.melee || !w.max) return '∞'; return (w.clip | 0) + ' / ' + (w.max | 0); }
   function updateWheel() {
+    if (wheelMode()) { if (WW.open) { WW.open = false; el.wheel.classList.remove('on'); } v8Wheel(); WW.open = V8U.wheel.on; return; }
     var ww = S().weaponWheel, open = !!(ww && ww.open) && !PH.open;
     if (open !== WW.open) { WW.open = open; el.wheel.classList.toggle('on', open); WW.key = ''; }
     if (!open) return;
@@ -1343,7 +1354,7 @@
     var s = S(), ip = s.interactPrompt, txt = null, key = 'G';
     if (typeof ip === 'string') txt = ip;
     else if (ip && typeof ip === 'object') { txt = ip.text || ip.label || null; if (ip.key) key = ip.key; }
-    if (PH.open || (P() && P().alive === false)) txt = null;
+    if (PH.open || S().uiModal || (P() && P().alive === false)) txt = null;
     var k = txt ? key + '|' + txt : '';
     if (k === ipKey) return; ipKey = k;
     if (!txt) { el.iprompt.classList.remove('on'); return; }
@@ -1464,7 +1475,7 @@
 
   function canOpenPhone() {
     var s = S(), p = s.player;
-    return s.running && !s.paused && !s.chatOpen && (!p || p.alive !== false) && !(s.weaponWheel && s.weaponWheel.open) && !mapHeld;
+    return s.running && !s.paused && !s.chatOpen && !s.uiModal && (!p || p.alive !== false) && !(s.weaponWheel && s.weaponWheel.open) && !mapHeld;
   }
   function openPhone() {
     if (PH.open) return;
@@ -1483,6 +1494,7 @@
   }
   function closePhone(noLock) {
     if (!PH.open) return;
+    v8Leave();
     PH.open = false; S().phoneOpen = false;
     el.phone.classList.remove('on');
     if (G.emit) G.emit('phone', { open: false });
@@ -1490,8 +1502,8 @@
     if (!noLock && s.running && !s.paused) lockPointer();
   }
   function unlockPhone() { PH.unlocked = true; PH.lockT = 0; el.phLock.classList.add('up'); }
-  function phSel() { for (var i = 0; i < el.phApps.length; i++) el.phApps[i].classList.toggle('sel', i === PH.sel); }
-  function phHome() { PH.view = 'home'; el.phApp.classList.remove('on'); PH.mapCv = null; }
+  function phSel() { for (var i = 0; i < el.phApps.length; i++) el.phApps[i].classList.toggle('sel', i === PH.sel); var se = el.phApps[PH.sel]; if (se && se.scrollIntoView) { try { se.scrollIntoView({ block: 'nearest' }); } catch (e) { } } }
+  function phHome() { v8Leave(); PH.view = 'home'; el.phApp.classList.remove('on'); PH.mapCv = null; }
   function openApp(id) {
     var a = null; for (var i = 0; i < APPS.length; i++) if (APPS[i].id === id) a = APPS[i];
     if (!a) return;
@@ -1588,6 +1600,8 @@
   }
   function appHtml(id) {
     var h = '', i, s = S(), p = s.player || {};
+    if (V8APP[id]) return V8APP[id].html();
+    if (id === 'bank') return bankHtml(p);
     if (id === 'map') {
       return '<canvas class="ph-map" width="268" height="380"></canvas><div class="ph-maploc"></div>';
     } else if (id === 'contacts') {
@@ -1599,6 +1613,7 @@
           esc(c.title ? '任務：' + c.title : (c.desc || c.handle || '手機')) + '</small></div>' + stt + '</div>';
       }
       var mc = missionCount(); if (mc) h += '<div class="ph-foot">主線進度 ' + mc + '</div>';
+      h += v8ContactsHtml();
       return h;
     } else if (id === 'swarmgram') {
       h += '<div class="ph-stories">';
@@ -1627,6 +1642,7 @@
       var st = s.stats || {}, rows = [];
       for (var k in st) if (Object.prototype.hasOwnProperty.call(st, k) && (typeof st[k] === 'number' || typeof st[k] === 'string')) rows.push([statName(k), fmtStat(k, st[k])]);
       rows.push(['已完成支線', fmt(mission.done)]);
+      var svr = v8s(); if (svr) rows.unshift(['聲望', esc(svr.repTitle()) + '（' + svr.rep() + '）']);
       rows.push(['最高現金', '$' + fmt(best)]);
       if (!st.timePlayed && s.time != null) rows.push(['本次遊玩時間', fmtTime(s.time)]);
       var mcs = missionCount(); if (mcs) rows.unshift(['主線任務', mcs]);
@@ -1657,7 +1673,7 @@
     } else if (id === 'settings') {
       var q2 = (G.settings && G.settings.quality) || 'high', mm = musicMuted();
       h += '<div class="ph-sec">顯示</div>';
-      h += '<div class="ph-item ph-set" data-k="q"><span>畫質</span><em class="tg ' + (q2 === 'high' ? 'on' : '') + '">' + (q2 === 'high' ? '高' : '低') + '</em></div>';
+      h += '<div class="ph-item ph-set" data-k="q"><span>畫質</span><em class="tg ' + (q2 === 'low' ? '' : 'on') + '">' + ((G.qualityNames && G.qualityNames[q2]) || (q2 === 'high' ? '高' : '低')) + '</em></div>';
       h += '<div class="ph-item ph-set" data-k="h"><span>操作提示</span><em class="tg ' + (PH.hintHidden ? '' : 'on') + '">' + (PH.hintHidden ? '關' : '開') + '</em></div>';
       h += '<div class="ph-sec">音訊</div>';
       h += '<div class="ph-item ph-set" data-k="m"><span>音樂</span><em class="tg ' + (mm ? '' : 'on') + '">' + (mm ? '靜音' : '開') + '</em></div>';
@@ -1678,6 +1694,7 @@
     if (!force) el.phBody.scrollTop = sc;
     PH.mapCv = PH.view === 'map' ? el.phBody.querySelector('canvas') : null;
     phItemSel(true);
+    if (V8APP[PH.view] && V8APP[PH.view].after) V8APP[PH.view].after(el.phBody);
   }
   function phItemSel(noScroll) {
     var items = el.phBody.querySelectorAll('.ph-item');
@@ -1688,7 +1705,9 @@
   function phActivate() {
     var items = el.phBody.querySelectorAll('.ph-item'), it = items[PH.isel];
     if (!it) return;
-    if (PH.view === 'contacts') { var cs = getContacts(); if (cs[PH.isel]) callContact(cs[PH.isel]); }
+    if (V8APP[PH.view] && V8APP[PH.view].act) { V8APP[PH.view].act(PH.isel, it); return; }
+    if (PH.view === 'bank') { if (BANK_ACTS[PH.isel]) { phFlash(BANK_ACTS[PH.isel][1]()); renderApp(); } return; }
+    if (PH.view === 'contacts') { var cs = getContacts(); if (cs[PH.isel]) callContact(cs[PH.isel]); else v8ContactAct(PH.isel - cs.length); }
     else if (PH.view === 'activities') {
       var inf = G.story && G.story.getActivities ? G.story.getActivities() : null, ai = inf && inf.activities[PH.isel];
       if (ai) {
@@ -1759,7 +1778,7 @@
     if (PH.view === 'home') {
       if (code === 'ArrowLeft') PH.sel = (PH.sel - 1 + n) % n;
       else if (code === 'ArrowRight') PH.sel = (PH.sel + 1) % n;
-      else if (code === 'ArrowDown') PH.sel = (PH.sel + 3) % n;
+      else if (code === 'ArrowDown') PH.sel = PH.sel + 3 < n ? PH.sel + 3 : PH.sel % 3;
       else if (code === 'Enter' || code === 'NumpadEnter') { openApp(APPS[PH.sel].id); return; }
       else if (code === 'Backspace') { closePhone(); return; }
       phSel(); return;
@@ -1970,8 +1989,11 @@
       var wid = wp ? wp.id : 'pistol';
       if (wid !== lastWeaponId) { lastWeaponId = wid; drawWeaponIcon(wid); el.wname.textContent = wpnZh(wp) || String(wid); }
       var melee = String(wid).toLowerCase().indexOf('fist') >= 0 || (wp && wp.max === 0);
+      var wle = wheelMode() ? weaponList().filter(function (w) { return w.id === wid; })[0] : null;
+      if (wle && wle._slot === 'melee') melee = true;
       var clip = wp && wp.clip != null ? wp.clip : (am ? am.clip : 0), max = wp && wp.max != null ? wp.max : (am ? am.max : 0);
       if (melee) { el.ammo.innerHTML = '&infin;'; el.ammo.classList.remove('low'); }
+      else if (wle && (wp == null || wp.clip == null) && wle.ammo != null) { el.ammo.innerHTML = String(wle.ammo) + (wle.mag ? '<small> / ' + wle.mag + '</small>' : ''); el.ammo.classList.toggle('low', wle.ammo <= 2); }
       else { el.ammo.innerHTML = clip + '<small> / ' + max + '</small>'; el.ammo.classList.toggle('low', clip <= 2); }
     }
 
@@ -2552,11 +2574,1114 @@
   }
 
   /* ---------------- module ---------------- */
+  /* ================================================================== v8 (Systems): modals, shops, try-on, inventory, casino, interaction, weapons UI, phone apps */
+  var V8U = { css: false, shots: null, repT: 0, lastRep: null, ni: null, niT: 0, prop: null, props: null, propsT: 0, bubbleT: 0, wheel: { on: false, cx: 0, cy: 0, hov: -1, items: [], cells: [], key: '' }, scope: null };
+  var FFX = 'Arial,"Microsoft JhengHei","PingFang TC","Noto Sans TC",sans-serif';
+  function v8css() {
+    if (V8U.css) return; V8U.css = true;
+    var c = [
+      '.v8-modal{position:absolute;inset:0;z-index:58;pointer-events:none;font-family:' + FFX + ';color:#fff;}',
+      '.v8-panel{pointer-events:auto;position:absolute;background:linear-gradient(160deg,rgba(24,14,48,.95),rgba(8,8,22,.95));border:1px solid rgba(255,255,255,.2);border-radius:16px;box-shadow:0 18px 50px rgba(0,0,0,.6),0 0 0 1px rgba(255,79,154,.25) inset;padding:14px 14px 12px;display:flex;flex-direction:column;max-height:88vh;}',
+      '.v8-panel h2{margin:0 0 2px;font:900 20px ' + FFX + ';letter-spacing:.08em;color:#ffd23c;text-shadow:0 0 12px rgba(255,150,60,.5);}',
+      '.v8-panel .sub{font:600 12px ' + FFX + ';opacity:.7;margin-bottom:8px;}',
+      '.v8-money{font:800 15px ' + FFX + ';color:#8dff9a;float:right;}',
+      '.v8-list{overflow-y:auto;flex:1;min-height:60px;margin:4px -4px;padding:0 4px;scrollbar-width:thin;}',
+      '.v8-row{display:flex;align-items:center;gap:10px;padding:8px 10px;margin:3px 0;border-radius:10px;background:rgba(255,255,255,.05);cursor:pointer;border:1px solid transparent;font:600 14px ' + FFX + ';}',
+      '.v8-row:hover{background:rgba(255,255,255,.1);}',
+      '.v8-row.sel{background:rgba(255,79,154,.2);border-color:#ff4f9a;box-shadow:0 0 12px rgba(255,79,154,.35);}',
+      '.v8-row.dim{opacity:.5;}',
+      '.v8-row .nm{flex:1;min-width:0;}',
+      '.v8-row .nm small{display:block;opacity:.6;font-weight:500;font-size:11px;}',
+      '.v8-row .pr{font:800 14px ' + FFX + ';color:#ffd23c;white-space:nowrap;}',
+      '.v8-badge{display:inline-block;padding:2px 8px;border-radius:9px;background:#2fbf71;color:#04210f;font:800 11px ' + FFX + ';white-space:nowrap;}',
+      '.v8-badge.cur{background:#4fa3ff;color:#031428;}',
+      '.v8-sw{width:26px;height:26px;border-radius:7px;flex:none;border:2px solid rgba(255,255,255,.4);}',
+      '.v8-sec{font:800 12px ' + FFX + ';letter-spacing:.2em;color:#8ff7ff;margin:8px 4px 2px;}',
+      '.v8-btns{display:flex;gap:8px;margin-top:8px;}',
+      '.v8-btn{flex:1;pointer-events:auto;cursor:pointer;text-align:center;padding:10px 8px;border-radius:11px;font:800 14px ' + FFX + ';background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.25);color:#fff;user-select:none;}',
+      '.v8-btn:hover{background:rgba(255,255,255,.22);}',
+      '.v8-btn.go{background:linear-gradient(135deg,#ff4f9a,#ff9a3c);border:none;color:#1b0614;}',
+      '.v8-btn.dis{opacity:.45;pointer-events:none;}',
+      '.v8-msg{min-height:18px;margin-top:6px;font:700 13px ' + FFX + ';}',
+      '.v8-msg.bad{color:#ff6a6a;}.v8-msg.ok{color:#8dff9a;}',
+      '.v8-hint{font:600 11px ' + FFX + ';opacity:.55;margin-top:6px;line-height:1.5;}',
+      '.v8-rot{display:flex;gap:8px;justify-content:center;margin-top:4px;}',
+      '.v8-rot .v8-btn{flex:none;padding:6px 14px;}',
+      '.v8-center{left:50%;top:50%;transform:translate(-50%,-50%);width:min(560px,94vw);}',
+      '.v8-card{display:inline-block;min-width:34px;padding:6px 6px;margin:2px;border-radius:6px;background:#fff;color:#111;font:900 16px ' + FFX + ';text-align:center;}',
+      '.v8-card.red{color:#d11;}.v8-card.back{background:repeating-linear-gradient(45deg,#4b1568,#4b1568 4px,#7a2bff 4px,#7a2bff 8px);color:transparent;}',
+      '.v8-tabs{display:flex;gap:6px;margin:6px 0;}',
+      '.v8-tab{flex:1;text-align:center;padding:7px;border-radius:9px;background:rgba(255,255,255,.08);cursor:pointer;font:800 13px ' + FFX + ';}',
+      '.v8-tab.on{background:#ff4f9a;color:#1b0614;}',
+      '#v8-prompt{position:absolute;left:50%;bottom:27%;transform:translateX(-50%);display:none;align-items:center;gap:8px;padding:5px 14px 5px 5px;border-radius:22px;background:rgba(10,8,24,.82);border:1px solid rgba(255,255,255,.25);font:700 14px ' + FFX + ';color:#fff;z-index:20;pointer-events:none;}',
+      '#v8-prompt.on{display:flex;}',
+      '#v8-prompt .kc{min-width:26px;height:26px;text-align:center;border-radius:7px;background:#ffd23c;color:#111;font:900 15px/26px ' + FFX + ';}',
+      '#v8-bubble{position:absolute;left:50%;top:18%;transform:translateX(-50%);max-width:min(520px,86vw);display:none;padding:10px 16px;border-radius:16px;background:rgba(255,255,255,.95);color:#171020;font:700 15px ' + FFX + ';box-shadow:0 8px 24px rgba(0,0,0,.45);z-index:21;pointer-events:none;}',
+      '#v8-bubble.on{display:block;animation:uifade .2s;}',
+      '#v8-bubble b{display:block;font-size:11px;color:#c2347a;letter-spacing:.1em;margin-bottom:2px;}',
+      '#v8-rep{position:absolute;right:24px;top:132px;padding:4px 12px;border-radius:14px;background:rgba(10,8,24,.82);border:1px solid rgba(255,255,255,.25);font:800 13px ' + FFX + ';opacity:0;transition:opacity .4s;z-index:20;pointer-events:none;}',
+      '#v8-rep.on{opacity:1;}#v8-rep.up{color:#8dff9a;}#v8-rep.dn{color:#ff7a7a;}',
+      '#v8-w8{position:absolute;inset:0;display:none;align-items:center;justify-content:center;z-index:36;background:rgba(3,2,12,.55);pointer-events:none;}',
+      '#v8-w8.on{display:flex;}',
+      '#v8-w8 .in{display:flex;gap:8px;align-items:flex-start;padding:14px;border-radius:16px;background:rgba(12,10,28,.88);border:1px solid rgba(255,255,255,.2);max-width:96vw;position:relative;}',
+      '#v8-w8 .col{min-width:112px;}',
+      '#v8-w8 .gt{font:800 12px ' + FFX + ';letter-spacing:.2em;color:#8ff7ff;text-align:center;margin-bottom:6px;}',
+      '#v8-w8 .cell{padding:6px 6px 4px;margin:4px 0;border-radius:9px;background:rgba(255,255,255,.07);border:1px solid transparent;text-align:center;font:700 12px ' + FFX + ';}',
+      '#v8-w8 .cell.hov{background:rgba(255,79,154,.35);border-color:#fff;}#v8-w8 .cell.cur{box-shadow:0 0 0 2px #8dff9a inset;}',
+      '#v8-w8 canvas{width:80px;height:37px;display:block;margin:0 auto 2px;}',
+      '#v8-w8 .cur-dot{position:absolute;width:12px;height:12px;border-radius:50%;background:#fff;box-shadow:0 0 8px #ff4f9a;pointer-events:none;margin:-6px 0 0 -6px;}',
+      '#v8-w8 .tt{position:absolute;left:0;right:0;bottom:-26px;text-align:center;font:700 12px ' + FFX + ';letter-spacing:.2em;opacity:.8;}',
+      '#v8-scope{position:absolute;inset:0;display:none;z-index:12;pointer-events:none;background:radial-gradient(circle at 50% 50%,transparent 0,transparent 30vmin,rgba(0,0,0,.92) 31vmin);}',
+      '#v8-scope.on{display:block;}',
+      '#v8-scope i{position:absolute;background:#111;box-shadow:0 0 2px rgba(255,255,255,.4);}',
+      '#v8-scope .h{left:calc(50% - 30vmin);width:60vmin;top:50%;height:1px;}#v8-scope .v{top:calc(50% - 30vmin);height:60vmin;left:50%;width:1px;}',
+      '#v8-scope .dot{left:calc(50% - 2px);top:calc(50% - 2px);width:4px;height:4px;border-radius:50%;background:#ff2a3c;}',
+      '#v8-flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none;z-index:57;transition:opacity .35s;}',
+      '.ph-home{overflow-y:auto;scrollbar-width:none;}.ph-home::-webkit-scrollbar{display:none;}.ph-grid{gap:12px 6px!important;}.ph-ic{width:52px!important;height:52px!important;}.ph-ic svg{width:27px!important;height:27px!important;}',
+      '.ph-help{position:static!important;margin-top:10px;text-align:center;}',
+      '.v8-in{width:100%;box-sizing:border-box;padding:8px 10px;border-radius:10px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.08);color:#fff;font:600 13px ' + FFX + ';outline:none;margin:4px 0;}',
+      '.v8-cam{height:150px;border-radius:14px;margin:6px 0;background:radial-gradient(circle at 50% 50%,rgba(255,255,255,.08),rgba(0,0,0,.6)),linear-gradient(160deg,#1c2a44,#0a0f1c);position:relative;display:flex;align-items:center;justify-content:center;overflow:hidden;font:700 12px ' + FFX + ';}',
+      '.v8-cam::before,.v8-cam::after{content:"";position:absolute;inset:14px;border:2px solid rgba(255,255,255,.5);border-radius:6px;-webkit-mask:linear-gradient(#000,#000) top left/18px 18px no-repeat,linear-gradient(#000,#000) top right/18px 18px no-repeat,linear-gradient(#000,#000) bottom left/18px 18px no-repeat,linear-gradient(#000,#000) bottom right/18px 18px no-repeat;mask:linear-gradient(#000,#000) top left/18px 18px no-repeat,linear-gradient(#000,#000) top right/18px 18px no-repeat,linear-gradient(#000,#000) bottom left/18px 18px no-repeat,linear-gradient(#000,#000) bottom right/18px 18px no-repeat;}',
+      '.v8-ph img{width:100%;border-radius:10px;display:block;}',
+      '.v8-thumb{width:84px;height:47px;border-radius:6px;object-fit:cover;flex:none;background:#222;}',
+      '.v8-calc{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:6px;}',
+      '.v8-calc .ph-item{justify-content:center;padding:11px 0;background:rgba(255,255,255,.1);font:800 17px ' + FFX + ';}',
+      '.v8-calc .ph-item.op{background:#ff9a3c;color:#1b0614;}.v8-calc .ph-item.w2{grid-column:span 2;}',
+      '.v8-disp{padding:10px 12px;text-align:right;font:300 32px "Segoe UI",' + FFX + ';background:rgba(255,255,255,.06);border-radius:12px;min-height:42px;overflow:hidden;}',
+      '.v8-mem{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;}',
+      '.v8-mem .ph-item{justify-content:center;height:46px;font:700 22px ' + FFX + ';background:#2a2250;border-radius:10px;padding:0;}',
+      '.v8-mem .ph-item.up{background:#fff;}.v8-mem .ph-item.done{background:#1f7a4a;}',
+      '.v8-snake{display:block;margin:6px auto;border-radius:8px;background:#0a1a10;border:2px solid #2fbf71;}',
+      '.v8-spark{width:100%;height:34px;}',
+      '.v8-up{color:#8dff9a;}.v8-dn{color:#ff7a7a;}'
+    ];
+    var st = document.createElement('style'); st.id = 'v8-css'; st.textContent = c.join('\n'); document.head.appendChild(st);
+  }
+  function addMoneyU(n) { if (G.addMoney) G.addMoney(n); else { var p = P(); p.money = Math.max(0, (p.money || 0) + n); } }
+  function v8s() { return (G.story && G.story.v8) || null; }
+  function moneyNow() { var p = P(); return p ? (p.money || 0) : 0; }
+  function adjU(n) { var v = v8s(); return v ? v.adj(n) : n; }
+  function lsJ(k, d) { try { var r = localStorage.getItem(k); return r ? JSON.parse(r) : d; } catch (e) { return d; } }
+  function lsS(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } }
+
+  /* ---------------- generic modal (freezes game input, restores on close) ---------------- */
+  var MD = { name: null, wrap: null, onKey: null, onClose: null, tick: null };
+  function mdOpen(name, build, onKey, onClose, tick) {
+    if (MD.name) mdClose();
+    var s = S(); if (!s.running || s.paused || s.chatOpen || (P() && P().alive === false)) return false;
+    if (PH.open) closePhone(true);
+    v8css();
+    MD.name = name; MD.onKey = onKey || null; MD.onClose = onClose || null; MD.tick = tick || null;
+    MD.wrap = $('div', null, 'v8-modal', root);
+    build(MD.wrap);
+    s.uiModal = name;
+    if (G.input) { G.input.keys = {}; G.input.mouseDown = false; G.input.rightDown = false; G.input.mouseDX = 0; G.input.mouseDY = 0; }
+    if (document.exitPointerLock) { try { document.exitPointerLock(); } catch (e) { } }
+    return true;
+  }
+  function mdClose() {
+    if (!MD.name) return;
+    var cb = MD.onClose, wrap = MD.wrap; MD.name = null; MD.onKey = null; MD.onClose = null; MD.tick = null; MD.wrap = null;
+    S().uiModal = null;
+    if (cb) { try { cb(); } catch (e) { } }
+    if (wrap && wrap.parentNode) wrap.parentNode.removeChild(wrap);
+    if (G.input) { G.input.keys = {}; G.input.mouseDown = false; G.input.rightDown = false; G.input.mouseDX = 0; G.input.mouseDY = 0; }
+    lockPointer();
+  }
+  function mdKey(e) {
+    if (!MD.name) return false;
+    if (e.code === 'F3' || e.code === 'F4') return false;
+    var t = e.target;
+    if (isTextTarget(t) && e.code !== 'Escape') { e.stopPropagation(); return true; }
+    e.stopImmediatePropagation(); e.preventDefault();
+    if (e.type === 'keydown') {
+      if (e.code === 'Escape') { mdClose(); return true; }
+      if (MD.onKey) { try { MD.onKey(e.code, e); } catch (er) { if (window.console) console.error('[ui v8]', er); } }
+    }
+    return true;
+  }
+  function mkBtn(parent, txt, cls, fn) { var b = $('div', null, 'v8-btn ' + (cls || ''), parent, txt); b.addEventListener('click', function (e) { e.stopPropagation(); fn(); }); return b; }
+  function scrollSel(list, idx) { var r = list.children[idx]; if (r && r.scrollIntoView) { try { r.scrollIntoView({ block: 'nearest' }); } catch (e) { } } }
+
+  /* ---------------- 試衣間 ---------------- */
+  var STUB_OUT = [['街頭連帽外套', 120, '#7a2bff'], ['白色運動套裝', 150, '#f2f2f2'], ['皮夾克', 260, '#2a2a2a'], ['夏威夷襯衫', 90, '#ff7a45'], ['西裝筆挺', 380, '#1c2a44'],
+    ['霓虹風潮服', 200, '#35f4ff'], ['工裝背心', 110, '#6b7a3a'], ['復古牛仔', 140, '#3d6db3'], ['粉紅洋裝', 170, '#ff9ac4'], ['黑色風衣', 300, '#111111'], ['海灘度假裝', 80, '#ffd23c'], ['軍綠夾克', 160, '#4a5a32']];
+  function catalogFor(ch) {
+    var pl = G.player, list = null;
+    if (pl && typeof pl.outfitCatalog === 'function') { try { list = pl.outfitCatalog(ch); } catch (e) { list = null; } }
+    if (list && list.length) return { list: list, stub: false };
+    return { list: STUB_OUT.map(function (o, i) { return { id: 'stub' + i, name: o[0], price: o[1], tags: [], col: o[2] }; }), stub: true };
+  }
+  function outfitCol(o, i) { return o.col || o.color || 'hsl(' + ((i * 47) % 360) + ',60%,55%)'; }
+  function openTryOn(shop) {
+    var sv = v8s(), pl = G.player, ch = (pl && pl.current) || 'lucia', cat = catalogFor(ch), list = cat.list, idx = 0, rowsEl, listEl, priceEl, msgEl, buyBtn, moneyEl;
+    var yaw0 = pl ? pl.camYaw : 0, pitch0 = pl ? pl.pitch : 0, rot = 0;
+    var cur = null; try { cur = (pl && pl.getOutfits && pl.getOutfits()[ch]); } catch (e) { }
+    for (var q = 0; q < list.length; q++) if (list[q].id === cur) idx = q;
+    function owned(o) { return sv ? sv.outfitOwned(ch, o.id) : false; }
+    function preview(i) {
+      var o = list[i]; if (!o) return;
+      if (pl && typeof pl.previewOutfit === 'function') { try { pl.previewOutfit(ch, o.id); } catch (e) { } }
+    }
+    function render() {
+      for (var i = 0; i < rowsEl.length; i++) rowsEl[i].classList.toggle('sel', i === idx);
+      var o = list[idx], own = owned(o), price = sv ? sv.adj(o.price) : o.price;
+      priceEl.innerHTML = own ? '<span class="v8-badge">已擁有</span> 可免費換上' : '價格 <b style="color:#ffd23c;font-size:20px">$' + fmt(price) + '</b>' + (sv && sv.priceMul() !== 1 ? ' <small style="opacity:.6">（聲望' + (sv.priceMul() < 1 ? '折扣' : '加價') + '）</small>' : '');
+      buyBtn.textContent = own ? '穿上' : '購買並穿上';
+      moneyEl.textContent = '$' + fmt(moneyNow());
+      scrollSel(listEl, idx);
+    }
+    function select(i) { idx = (i + list.length) % list.length; msgEl.textContent = ''; msgEl.className = 'v8-msg'; preview(idx); render(); }
+    function buy() {
+      var o = list[idx]; if (!o) return;
+      if (!owned(o) && moneyNow() < (sv ? sv.adj(o.price) : o.price)) { msgEl.textContent = '金額不足'; msgEl.className = 'v8-msg bad'; return; }
+      if (!sv) { msgEl.textContent = '系統忙碌中'; msgEl.className = 'v8-msg bad'; return; }
+      var r = sv.buyOutfit(ch, o.id, o.price);
+      if (r && r.ok) { msgEl.textContent = r.free ? '已換上' : r.msg; msgEl.className = 'v8-msg ok'; if (pl && pl.previewOutfit) { try { pl.previewOutfit(ch, o.id); } catch (e) { } } for (var i = 0; i < rowsEl.length; i++) refreshRow(i); }
+      else { msgEl.textContent = (r && r.msg) || '金額不足'; msgEl.className = 'v8-msg bad'; }
+      render();
+    }
+    function refreshRow(i) { var o = list[i], b = rowsEl[i].querySelector('.pr'); b.innerHTML = owned(o) ? '<span class="v8-badge">已擁有</span>' : '$' + fmt(sv ? sv.adj(o.price) : o.price); }
+    function rotate(d) { rot += d; }
+    var ok = mdOpen('tryon', function (wrap) {
+      var pn = $('div', null, 'v8-panel', wrap); pn.style.cssText = 'left:22px;top:56%;transform:translateY(-50%);width:340px;max-height:80vh;';
+      moneyEl = $('span', null, 'v8-money', pn, ''); $('h2', null, '', pn, '試衣間');
+      $('div', null, 'sub', pn, esc((shop && (shop.nameZh || shop.name)) || '服飾店') + ' · ' + esc(ch === 'jason' ? '傑斯' : '露娜') + (cat.stub ? ' · 預覽載入中' : '') + ' · 試穿免費，只有按「購買」才會扣款');
+      listEl = $('div', null, 'v8-list', pn); rowsEl = [];
+      list.forEach(function (o, i) {
+        var r = $('div', null, 'v8-row', listEl, '<span class="v8-sw" style="background:' + outfitCol(o, i) + '"></span><span class="nm">' + esc(o.name) + '</span><span class="pr"></span>');
+        r.addEventListener('mouseenter', function () { if (idx !== i) select(i); });
+        r.addEventListener('click', function () { select(i); });
+        rowsEl.push(r); refreshRow(i);
+      });
+      priceEl = $('div', null, '', pn, ''); priceEl.style.cssText = 'font:700 14px ' + FFX + ';margin-top:6px;';
+      msgEl = $('div', null, 'v8-msg', pn, '');
+      var rb = $('div', null, 'v8-rot', pn);
+      mkBtn(rb, '⟲ 左轉', '', function () { rotate(-0.5); }); mkBtn(rb, '右轉 ⟳', '', function () { rotate(0.5); });
+      var bt = $('div', null, 'v8-btns', pn);
+      buyBtn = mkBtn(bt, '購買並穿上', 'go', buy);
+      mkBtn(bt, '試穿結束', '', function () { mdClose(); });
+      $('div', null, 'v8-hint', pn, '↑↓ ←→ 瀏覽 · Q/E 旋轉視角 · Enter 購買 · Esc 結束（不扣款，還原原本的衣服）');
+    }, function (code) {
+      if (code === 'ArrowUp' || code === 'ArrowLeft') select(idx - 1);
+      else if (code === 'ArrowDown' || code === 'ArrowRight') select(idx + 1);
+      else if (code === 'KeyQ') rotate(-0.35); else if (code === 'KeyE') rotate(0.35);
+      else if (code === 'Enter' || code === 'NumpadEnter') buy();
+    }, function () {
+      // close: revert preview (no charge) and restore camera
+      if (pl && typeof pl.previewOutfit === 'function') { try { pl.previewOutfit(ch, null); } catch (e) { } }
+      if (pl) { pl.camYaw = yaw0; pl.pitch = pitch0; }
+    }, function () {
+      var st = P();
+      if (pl && st) { var target = (st.yaw || 0) + Math.PI + rot; var d = target - pl.camYaw; while (d > Math.PI) d -= 6.2832; while (d < -Math.PI) d += 6.2832; pl.camYaw += d * 0.12; pl.pitch = -0.05; }
+      if (moneyEl) moneyEl.textContent = '$' + fmt(moneyNow());
+    });
+    if (ok) { select(idx); return true; }
+    return false;
+  }
+
+  /* ---------------- 商店（零食/裝備） ---------------- */
+  function openStore(shop) {
+    var sv = v8s(); if (!sv) return false;
+    var type = (shop && shop.type) || 'convenience', ids = sv.storeStock[type] || sv.storeStock.convenience, idx = 0, rows = [], listEl, msgEl, moneyEl;
+    function render() {
+      for (var i = 0; i < rows.length; i++) { rows[i].classList.toggle('sel', i === idx); var it = sv.items[ids[i]]; rows[i].querySelector('.pr').textContent = '$' + fmt(sv.adj(it.price)); rows[i].querySelector('small').textContent = it.desc + ' · 持有 ' + sv.invCount(ids[i]); }
+      moneyEl.textContent = '$' + fmt(moneyNow()); scrollSel(listEl, idx);
+    }
+    function buy(use) {
+      var r = sv.buyItem(ids[idx], 1, use); msgEl.textContent = r.msg; msgEl.className = 'v8-msg ' + (r.ok ? 'ok' : 'bad'); render();
+    }
+    return mdOpen('store', function (wrap) {
+      var pn = $('div', null, 'v8-panel', wrap); pn.style.cssText = 'left:50%;top:50%;transform:translate(-50%,-50%);width:min(430px,94vw);';
+      moneyEl = $('span', null, 'v8-money', pn, ''); $('h2', null, '', pn, esc((shop && (shop.nameZh || shop.name)) || '商店'));
+      var pm = sv.priceMul();
+      $('div', null, 'sub', pn, '聲望：' + sv.repTitle() + '（' + sv.rep() + '）' + (pm < 1 ? ' · 享折扣' : pm > 1 ? ' · 店家加價' : ''));
+      listEl = $('div', null, 'v8-list', pn);
+      ids.forEach(function (id, i) {
+        var it = sv.items[id], r = $('div', null, 'v8-row', listEl, '<span style="font-size:22px">' + it.ic + '</span><span class="nm">' + esc(it.name) + '<small></small></span><span class="pr"></span>');
+        r.addEventListener('mouseenter', function () { idx = i; render(); }); r.addEventListener('click', function () { idx = i; render(); buy(false); }); rows.push(r);
+      });
+      msgEl = $('div', null, 'v8-msg', pn, '');
+      var bt = $('div', null, 'v8-btns', pn); mkBtn(bt, '購買', 'go', function () { buy(false); }); mkBtn(bt, '買了就用', '', function () { buy(true); }); mkBtn(bt, '離開', '', mdClose);
+      $('div', null, 'v8-hint', pn, '↑↓ 選擇 · Enter 購買 · U 買了就用 · Esc 離開');
+    }, function (code) {
+      if (code === 'ArrowUp') { idx = (idx + ids.length - 1) % ids.length; render(); } else if (code === 'ArrowDown') { idx = (idx + 1) % ids.length; render(); }
+      else if (code === 'Enter' || code === 'NumpadEnter') buy(false); else if (code === 'KeyU') buy(true);
+    }, null, function () { moneyEl.textContent = '$' + fmt(moneyNow()); }) && (render(), true);
+  }
+
+  /* ---------------- 槍械商店 ---------------- */
+  var SLOT_ZH = ['近戰', '手槍', '衝鋒槍', '步槍', '重武器', '投擲物'], SLOT_KEYS = ['melee', 'pistol', 'smg', 'rifle', 'heavy', 'throw'];
+  function slotOf(w, zeroBased) {
+    var s = w.slot;
+    if (typeof s === 'number') { var i = zeroBased ? s : s - 1; return SLOT_KEYS[Math.max(0, Math.min(5, i))]; }
+    s = String(s || w.type || '').toLowerCase();
+    var id = String(w.id || '').toLowerCase(), all = s + ' ' + id;
+    if (/throw|grenade$|molotov|smoke|flash|gadget|syringe|medic/.test(all) && !/launcher/.test(all)) return 'throw';
+    if (/heavy|launcher|rocket|rpg|flame/.test(all)) return 'heavy';
+    if (/melee|fist|knife|bat|machete|crowbar|blade/.test(all)) return 'melee';
+    if (/smg|submachine|uzi/.test(all)) return 'smg';
+    if (/pistol|handgun|sidearm|revolver/.test(all)) return 'pistol';
+    if (/rifle|assault|sniper|shotgun|carbine|long/.test(all)) return 'rifle';
+    return SLOT_KEYS.indexOf(s) >= 0 ? s : 'rifle';
+  }
+  var WL_STUB = [{ id: 'fists', name: '拳頭', slot: 'melee', price: 0, owned: true }, { id: 'pistol', name: '手槍', slot: 'pistol', price: 250 }, { id: 'smg', name: '衝鋒槍', slot: 'smg', price: 900 }, { id: 'shotgun', name: '霰彈槍', slot: 'rifle', price: 1100 }];
+  function weaponList() {
+    var pl = G.player, l = null;
+    if (pl && typeof pl.weaponList === 'function') { try { l = pl.weaponList(); } catch (e) { l = null; } }
+    if (l && l.length) { var zb = false; for (var i = 0; i < l.length; i++) if (l[i].slot === 0) zb = true; return l.map(function (w) { var c = {}; for (var k in w) c[k] = w[k]; c._slot = slotOf(w, zb); return c; }); }
+    var ws = pl && pl.weapons || DEF_WEAPONS;
+    return ws.map(function (w) { var st = WL_STUB.filter(function (x) { return x.id === w.id || (/^fist/.test(w.id) && x.id === 'fists'); })[0] || { slot: 'rifle', price: 500 };
+      return { id: w.id, name: w.name, slot: st.slot, _slot: slotOf(st), price: st.price || 0, owned: true, ammo: w.clip, mag: w.max, melee: !!w.melee }; });
+  }
+  function ammoOf(w) { if (w._slot === 'melee' || w.type === 'melee') return '∞'; var a = w.ammo; return a == null ? '' : String(a); }
+  function openGunShop(shop) {
+    var sv = v8s(), pl = G.player; if (!sv) return false;
+    var rows = [], listEl, msgEl, moneyEl, idx = 0, items = [], confirm = null;
+    function build() {
+      items = [];
+      var wl = weaponList(), g;
+      SLOT_KEYS.forEach(function (sk, si) {
+        var grp = wl.filter(function (w) { return w._slot === sk && (w.price > 0 || !w.owned); });
+        if (!grp.length) return;
+        items.push({ sec: SLOT_ZH[si] });
+        grp.forEach(function (w) { items.push({ w: w }); });
+      });
+      items.push({ sec: '彈藥與裝備' });
+      items.push({ ammoAll: true });
+      ['armor', 'lockpick'].forEach(function (id) { items.push({ item: id }); });
+    }
+    function rowHtml(it) {
+      if (it.sec) return '<span class="v8-sec" style="margin:0">' + it.sec + '</span>';
+      if (it.ammoAll) return '<span class="nm">補滿全部彈藥<small>所有持有的武器</small></span><span class="pr">$' + fmt(sv.adj(200)) + '</span>';
+      if (it.item) { var m = sv.items[it.item]; return '<span style="font-size:20px">' + m.ic + '</span><span class="nm">' + esc(m.name) + '<small>' + esc(m.desc) + ' · 持有 ' + sv.invCount(it.item) + '</small></span><span class="pr">$' + fmt(sv.adj(m.price)) + '</span>'; }
+      var w = it.w, own = !!w.owned, price = own ? Math.max(20, Math.round((w.price || 100) * 0.15)) : (w.price || 0);
+      return '<span class="nm">' + esc(w.name) + '<small>' + (own ? '已擁有 · 彈藥 ' + esc(ammoOf(w)) + ' · 點此補彈' : '未擁有') + '</small></span><span class="pr">' + (own ? '補彈 ' : '') + '$' + fmt(sv.adj(price)) + '</span>';
+    }
+    function render(keep) {
+      if (!keep) build();
+      listEl.innerHTML = ''; rows = [];
+      items.forEach(function (it, i) {
+        var r = $('div', null, it.sec ? 'v8-sec' : 'v8-row', listEl, rowHtml(it));
+        if (!it.sec) { r.addEventListener('mouseenter', function () { idx = i; mark(); }); r.addEventListener('click', function () { idx = i; mark(); ask(); }); }
+        rows.push(r);
+      });
+      moneyEl.textContent = '$' + fmt(moneyNow()); mark();
+    }
+    function mark() { for (var i = 0; i < rows.length; i++) rows[i].classList.toggle('sel', i === idx && !items[i].sec); if (rows[idx]) scrollSel(listEl, idx); }
+    function move(d) { var n = items.length, i = idx; for (var k = 0; k < n; k++) { i = (i + d + n) % n; if (!items[i].sec) break; } idx = i; mark(); }
+    function priceOf(it) {
+      if (it.ammoAll) return sv.adj(200); if (it.item) return sv.adj(sv.items[it.item].price);
+      var w = it.w, own = !!w.owned; return sv.adj(own ? Math.max(20, Math.round((w.price || 100) * 0.15)) : (w.price || 0));
+    }
+    function nameOf(it) { return it.ammoAll ? '補滿全部彈藥' : it.item ? sv.items[it.item].name : (it.w.owned ? it.w.name + ' 彈藥' : it.w.name); }
+    function ask() { var it = items[idx]; if (!it || it.sec) return; confirm = it; showConfirm(); }
+    var cfEl;
+    function showConfirm() {
+      if (!cfEl) return;
+      if (!confirm) { cfEl.style.display = 'none'; return; }
+      cfEl.style.display = 'block';
+      cfEl.querySelector('.q').textContent = '確定購買「' + nameOf(confirm) + '」？ $' + fmt(priceOf(confirm));
+    }
+    function doBuy() {
+      var it = confirm; confirm = null; showConfirm(); if (!it) return;
+      var cost = priceOf(it);
+      if (moneyNow() < cost) { msgEl.textContent = '金額不足'; msgEl.className = 'v8-msg bad'; return; }
+      var ok = false, msg = '';
+      if (it.ammoAll) { ok = sv.refillAmmo(200); msg = ok ? '彈藥已補滿' : ''; }
+      else if (it.item) { var r = sv.buyItem(it.item, 1, false); ok = r.ok; msg = r.msg; }
+      else {
+        var w = it.w;
+        if (pl && typeof pl.giveWeapon === 'function') {
+          if (sv.spend(cost, 'weapon')) { try { pl.giveWeapon(w.id, (w.mag || 12) * (w.owned ? 2 : 3)); ok = true; msg = (w.owned ? '補充彈藥：' : '購買：') + w.name + '  -$' + cost; } catch (e) { addMoneyU(cost); msg = '購買失敗，已退款'; } }
+        } else { msg = '武器系統尚未就緒'; }
+      }
+      msgEl.textContent = msg || '金額不足'; msgEl.className = 'v8-msg ' + (ok ? 'ok' : 'bad'); render(false);
+    }
+    return mdOpen('gunshop', function (wrap) {
+      var pn = $('div', null, 'v8-panel', wrap); pn.style.cssText = 'left:50%;top:50%;transform:translate(-50%,-50%);width:min(480px,94vw);';
+      moneyEl = $('span', null, 'v8-money', pn, ''); $('h2', null, '', pn, esc((shop && (shop.nameZh || shop.name)) || '槍械行'));
+      $('div', null, 'sub', pn, '依類別瀏覽 · 聲望：' + sv.repTitle() + '（' + sv.rep() + '）');
+      listEl = $('div', null, 'v8-list', pn);
+      msgEl = $('div', null, 'v8-msg', pn, '');
+      cfEl = $('div', null, '', pn, '<div class="q" style="font:800 15px ' + FFX + ';color:#ffd23c;margin-bottom:6px"></div>'); cfEl.style.cssText = 'display:none;padding:10px;border-radius:12px;background:rgba(255,210,60,.12);border:1px solid #ffd23c;margin-top:6px;';
+      var cb = $('div', null, 'v8-btns', cfEl); mkBtn(cb, '確定購買', 'go', doBuy); mkBtn(cb, '取消', '', function () { confirm = null; showConfirm(); });
+      var bt = $('div', null, 'v8-btns', pn); mkBtn(bt, '購買', 'go', ask); mkBtn(bt, '離開', '', mdClose);
+      $('div', null, 'v8-hint', pn, '↑↓ 選擇 · Enter 購買（會再確認一次）· Esc 離開');
+      render(false);
+    }, function (code) {
+      if (confirm) { if (code === 'Enter' || code === 'NumpadEnter') doBuy(); else if (code === 'Backspace' || code === 'KeyN') { confirm = null; showConfirm(); } return; }
+      if (code === 'ArrowUp') move(-1); else if (code === 'ArrowDown') move(1); else if (code === 'Enter' || code === 'NumpadEnter') ask();
+    }, null, function () { moneyEl.textContent = '$' + fmt(moneyNow()); }) && (idx = 0, move(1), true);
+  }
+
+  /* ---------------- 背包 ---------------- */
+  function openInventory() {
+    var sv = v8s(); if (!sv) return false;
+    var idx = 0, listEl, msgEl, list = [];
+    function render() {
+      list = sv.invList(); listEl.innerHTML = '';
+      if (!list.length) $('div', null, 'v8-hint', listEl, '背包是空的。到超商或槍械行購買道具。');
+      list.forEach(function (it, i) {
+        var r = $('div', null, 'v8-row' + (i === idx ? ' sel' : ''), listEl, '<span style="font-size:22px">' + it.ic + '</span><span class="nm">' + esc(it.name) + '<small>' + esc(it.desc) + '</small></span><span class="pr">×' + it.count + '</span>');
+        r.addEventListener('mouseenter', function () { idx = i; render(); }); r.addEventListener('click', function () { idx = i; use(); });
+      });
+    }
+    function use() { var it = list[idx]; if (!it) return; var r = sv.useItem(it.id); msgEl.textContent = r.msg || ''; msgEl.className = 'v8-msg ' + (r.ok ? 'ok' : 'bad'); render(); if (idx >= list.length) idx = Math.max(0, list.length - 1); }
+    return mdOpen('inventory', function (wrap) {
+      var pn = $('div', null, 'v8-panel', wrap); pn.style.cssText = 'left:50%;top:50%;transform:translate(-50%,-50%);width:min(420px,94vw);';
+      $('h2', null, '', pn, '背包'); $('div', null, 'sub', pn, '聲望：' + sv.repTitle() + '（' + sv.rep() + '）');
+      listEl = $('div', null, 'v8-list', pn); msgEl = $('div', null, 'v8-msg', pn, '');
+      var bt = $('div', null, 'v8-btns', pn); mkBtn(bt, '使用', 'go', use); mkBtn(bt, '關閉', '', mdClose);
+      $('div', null, 'v8-hint', pn, '↑↓ 選擇 · Enter 使用 · I / Esc 關閉');
+      render();
+    }, function (code) {
+      if (code === 'KeyI') { mdClose(); return; }
+      if (code === 'ArrowUp') { idx = Math.max(0, idx - 1); render(); } else if (code === 'ArrowDown') { idx = Math.min(list.length - 1, idx + 1); render(); } else if (code === 'Enter' || code === 'NumpadEnter') use();
+    });
+  }
+
+  /* ---------------- 賭場（虛構籌碼：21 點、輪盤） ---------------- */
+  var SUITS = ['♠', '♥', '♦', '♣'], RANKS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
+  function cardV(c) { return c.r === 0 ? 11 : Math.min(10, c.r + 1); }
+  function handV(h) { var t = 0, a = 0; h.forEach(function (c) { t += cardV(c); if (c.r === 0) a++; }); while (t > 21 && a > 0) { t -= 10; a--; } return t; }
+  function cardHtml(c, hide) { if (hide) return '<span class="v8-card back">?</span>'; return '<span class="v8-card' + (c.s === 1 || c.s === 2 ? ' red' : '') + '">' + SUITS[c.s] + RANKS[c.r] + '</span>'; }
+  function openCasino() {
+    var sv = v8s(); if (!sv) return false;
+    var tab = 'bj', bet = 100, msg = '', bodyEl, chipEl, deck = [], pl = [], dl = [], phase = 'bet', rl = { spinning: false, res: null, pick: 'red', num: 7 };
+    function chips() { return sv.chips; }
+    function draw() { if (deck.length < 12) { deck = []; for (var s = 0; s < 4; s++) for (var r = 0; r < 13; r++) deck.push({ s: s, r: r }); for (var i = deck.length - 1; i > 0; i--) { var j = (Math.random() * (i + 1)) | 0, t = deck[i]; deck[i] = deck[j]; deck[j] = t; } } return deck.pop(); }
+    function setMsg(t) { msg = t; }
+    function addChips(n) { sv.chips = chips() + n; }
+    function render() {
+      chipEl.textContent = '籌碼 ' + fmt(chips());
+      var h = '<div class="v8-tabs"><div class="v8-tab' + (tab === 'bj' ? ' on' : '') + '" data-t="bj">21 點</div><div class="v8-tab' + (tab === 'rl' ? ' on' : '') + '" data-t="rl">輪盤</div></div>';
+      h += '<div style="margin:6px 0">下注：' + [50, 100, 500, 1000].map(function (b) { return '<span class="v8-tab' + (bet === b ? ' on' : '') + '" data-b="' + b + '" style="display:inline-block;margin:0 3px;padding:5px 12px">' + b + '</span>'; }).join('') + '</div>';
+      if (tab === 'bj') {
+        h += '<div>莊家 ' + (phase === 'play' ? '' : '(' + handV(dl) + ')') + '</div><div>' + dl.map(function (c, i) { return cardHtml(c, phase === 'play' && i === 1); }).join('') + '</div>';
+        h += '<div style="margin-top:6px">你 ' + (pl.length ? '(' + handV(pl) + ')' : '') + '</div><div>' + pl.map(function (c) { return cardHtml(c); }).join('') + '</div>';
+        h += '<div class="v8-btns">' + (phase === 'play' ? '<div class="v8-btn go" data-a="hit">要牌</div><div class="v8-btn" data-a="stand">停牌</div>' + (pl.length === 2 && chips() >= bet * 2 ? '<div class="v8-btn" data-a="dbl">雙倍</div>' : '') : '<div class="v8-btn go" data-a="deal">發牌</div>') + '</div>';
+      } else {
+        h += '<div style="margin:6px 0">押注：' + [['red', '紅'], ['black', '黑'], ['odd', '單'], ['even', '雙'], ['low', '1-18'], ['high', '19-36'], ['num', '號碼']].map(function (p) { return '<span class="v8-tab' + (rl.pick === p[0] ? ' on' : '') + '" data-p="' + p[0] + '" style="display:inline-block;margin:2px;padding:5px 10px">' + p[1] + '</span>'; }).join('') + '</div>';
+        if (rl.pick === 'num') h += '<div>號碼 <span class="v8-tab" data-n="-1" style="display:inline-block;padding:3px 10px">－</span> <b style="font-size:18px">' + rl.num + '</b> <span class="v8-tab" data-n="1" style="display:inline-block;padding:3px 10px">＋</span>（中獎 35 倍）</div>';
+        h += '<div style="font:900 56px ' + FFX + ';text-align:center;margin:8px 0;color:' + (rl.res == null ? '#fff' : (rl.res === 0 ? '#2fbf71' : RED.indexOf(rl.res) >= 0 ? '#ff5a5a' : '#ddd')) + '">' + (rl.res == null ? '—' : rl.res) + '</div>';
+        h += '<div class="v8-btns"><div class="v8-btn go' + (rl.spinning ? ' dis' : '') + '" data-a="spin">轉動輪盤</div></div>';
+      }
+      h += '<div class="v8-msg ' + (/贏|獲勝|二十一點/.test(msg) ? 'ok' : /輸|爆牌|沒中/.test(msg) ? 'bad' : '') + '">' + esc(msg) + '</div>';
+      if (chips() < 50) h += '<div class="v8-btns"><div class="v8-btn" data-a="dole">領取救濟籌碼 +500</div></div>';
+      bodyEl.innerHTML = h;
+    }
+    var RED = [1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36];
+    function act(a) {
+      if (a === 'dole') { if (chips() < 50) { addChips(500); setMsg('收下救濟籌碼 +500'); } }
+      else if (tab === 'bj') {
+        if (a === 'deal' && phase !== 'play') {
+          if (chips() < bet) { setMsg('籌碼不足'); render(); return; }
+          addChips(-bet); pl = [draw(), draw()]; dl = [draw(), draw()]; phase = 'play'; setMsg('');
+          if (handV(pl) === 21) { finish(true); }
+        } else if (phase === 'play') {
+          if (a === 'hit') { pl.push(draw()); if (handV(pl) > 21) finish(false); else if (handV(pl) === 21) act('stand'); }
+          else if (a === 'dbl' && chips() >= bet) { addChips(-bet); bet *= 2; pl.push(draw()); var bb = bet; if (handV(pl) > 21) finish(false); else finish(); bet = bb / 2; }
+          else if (a === 'stand') finish();
+        }
+      } else if (tab === 'rl' && a === 'spin' && !rl.spinning) {
+        if (chips() < bet) { setMsg('籌碼不足'); render(); return; }
+        addChips(-bet); rl.spinning = true; setMsg(''); var t0 = 0, iv = setInterval(function () { rl.res = (Math.random() * 37) | 0; t0++; if (!MD.name) { clearInterval(iv); return; } if (t0 > 14) { clearInterval(iv); rl.spinning = false; settleRl(); } render(); }, 90);
+      }
+      render();
+    }
+    function finish(bjNatural) {
+      phase = 'bet';
+      var pv = handV(pl);
+      if (pv > 21) { setMsg('爆牌，你輸了 ' + bet); return; }
+      while (handV(dl) < 17) dl.push(draw());
+      var dv = handV(dl);
+      if (bjNatural && pv === 21 && pl.length === 2) { var win = Math.round(bet * 2.5); addChips(win); setMsg('二十一點！贏得 ' + (win - bet)); return; }
+      if (dv > 21 || pv > dv) { addChips(bet * 2); setMsg('你贏了 ' + bet); } else if (pv === dv) { addChips(bet); setMsg('平手，退還下注'); } else setMsg('莊家獲勝，你輸了 ' + bet);
+    }
+    function settleRl() {
+      var r = rl.res, win = 0, p = rl.pick;
+      if (p === 'red') win = RED.indexOf(r) >= 0 ? 2 : 0; else if (p === 'black') win = (r > 0 && RED.indexOf(r) < 0) ? 2 : 0;
+      else if (p === 'odd') win = (r > 0 && r % 2 === 1) ? 2 : 0; else if (p === 'even') win = (r > 0 && r % 2 === 0) ? 2 : 0;
+      else if (p === 'low') win = (r >= 1 && r <= 18) ? 2 : 0; else if (p === 'high') win = r >= 19 ? 2 : 0; else if (p === 'num') win = r === rl.num ? 36 : 0;
+      if (win) { addChips(bet * win); setMsg('開出 ' + r + '，你贏了 ' + (bet * win - bet)); } else setMsg('開出 ' + r + '，沒中，輸了 ' + bet);
+    }
+    return mdOpen('casino', function (wrap) {
+      var pn = $('div', null, 'v8-panel v8-center', wrap);
+      chipEl = $('span', null, 'v8-money', pn, ''); $('h2', null, '', pn, '霓虹賭場'); $('div', null, 'sub', pn, '遊戲內虛構籌碼，與現金無關');
+      bodyEl = $('div', null, '', pn); $('div', null, 'v8-hint', pn, 'Enter 發牌/轉盤 · Esc 離開');
+      bodyEl.addEventListener('click', function (e) {
+        var t = e.target; while (t && t !== bodyEl && !(t.dataset && (t.dataset.t || t.dataset.b || t.dataset.a || t.dataset.p || t.dataset.n))) t = t.parentNode;
+        if (!t || t === bodyEl) return; var d = t.dataset;
+        if (d.t) tab = d.t; else if (d.b) { if (phase !== 'play') bet = +d.b; } else if (d.p) rl.pick = d.p; else if (d.n) rl.num = (rl.num + (+d.n) + 37) % 37; else if (d.a) { act(d.a); return; }
+        render();
+      });
+      var bt = $('div', null, 'v8-btns', pn); mkBtn(bt, '離開賭場', '', mdClose);
+      render();
+    }, function (code) { if (code === 'Enter' || code === 'NumpadEnter') act(tab === 'bj' ? (phase === 'play' ? 'hit' : 'deal') : 'spin'); },
+    function () { if (G.story && G.story.save) { try { G.story.save(true); } catch (e) { } } });
+  }
+
+  /* ---------------- 照片（相機 / 相簿） ---------------- */
+  var PHOTO_KEY = 'gtaswarm.v8.photos', PHOTO_MAX = 12;
+  function photos() { return lsJ(PHOTO_KEY, []); }
+  function takePhoto(reason) {
+    var r = G.renderer, cv = r && r.domElement; if (!cv) return null;
+    try { if (G.scene && G.camera) r.render(G.scene, G.camera); } catch (e) { }
+    var d = null;
+    try {
+      var c = document.createElement('canvas'); c.width = 240; c.height = 135;
+      c.getContext('2d').drawImage(cv, 0, 0, 240, 135); d = c.toDataURL('image/jpeg', 0.6);
+    } catch (e) { return null; }
+    var p = P(), z = p && p.pos ? zoneInfo(p.pos.x, p.pos.z) : null, list = photos();
+    list.unshift({ t: Date.now(), d: d, loc: z ? zoneZh(z) : '', why: reason || '' });
+    while (list.length > PHOTO_MAX) list.pop();
+    lsS(PHOTO_KEY, list);
+    if (!V8U.flashEl) V8U.flashEl = $('div', 'v8-flash', '', root);
+    V8U.flashEl.style.transition = 'none'; V8U.flashEl.style.opacity = '.85'; void V8U.flashEl.offsetWidth; V8U.flashEl.style.transition = 'opacity .35s'; V8U.flashEl.style.opacity = '0';
+    addFeed('照片已存入相簿（' + list.length + '/' + PHOTO_MAX + '）');
+    if (G.audio && G.audio.playDing) { try { G.audio.playDing(); } catch (e) { } }
+    return d;
+  }
+
+  /* ---------------- 對話泡泡 / 聲望提示 / 互動提示 ---------------- */
+  function showBubble(name, text) {
+    v8css();
+    if (!V8U.bubble) V8U.bubble = $('div', 'v8-bubble', '', root);
+    V8U.bubble.innerHTML = '<b>' + esc(name || '') + '</b>' + esc(text || ''); V8U.bubble.classList.add('on'); V8U.bubbleT = 4;
+  }
+  function repHint(d) {
+    v8css();
+    if (!V8U.repEl) V8U.repEl = $('div', 'v8-rep', '', root);
+    var sv = v8s(), dl = d.delta || 0;
+    V8U.repEl.textContent = '聲望 ' + (dl > 0 ? '+' : '') + dl + (sv ? '（' + sv.repTitle() + '）' : '');
+    V8U.repEl.className = 'on ' + (dl > 0 ? 'up' : 'dn'); V8U.repT = 2.6;
+  }
+  function openMenu(title, sub, actions, after) {
+    var idx = 0, rows = [], msgEl;
+    function run() {
+      var a = actions[idx]; if (!a) return;
+      if (a.cost && moneyNow() < a.cost) { msgEl.textContent = '金額不足'; msgEl.className = 'v8-msg bad'; return; }
+      var r = null; try { r = a.run(); } catch (e) { if (window.console) console.error(e); }
+      var m = r && (r.message || r.msg), who = title;
+      mdClose(); if (m) showBubble(who, m); if (after) after(r);
+    }
+    function mark() { for (var i = 0; i < rows.length; i++) rows[i].classList.toggle('sel', i === idx); }
+    return mdOpen('menu', function (wrap) {
+      var pn = $('div', null, 'v8-panel', wrap); pn.style.cssText = 'left:50%;bottom:90px;transform:translateX(-50%);width:min(380px,94vw);';
+      $('h2', null, '', pn, esc(title)); if (sub) $('div', null, 'sub', pn, esc(sub));
+      var ls = $('div', null, 'v8-list', pn);
+      actions.forEach(function (a, i) {
+        var r = $('div', null, 'v8-row', ls, '<span class="nm">' + esc(a.label) + '</span>' + (a.cost ? '<span class="pr">$' + fmt(a.cost) + '</span>' : ''));
+        r.addEventListener('mouseenter', function () { idx = i; mark(); }); r.addEventListener('click', function () { idx = i; run(); }); rows.push(r);
+      });
+      msgEl = $('div', null, 'v8-msg', pn, '');
+      var bt = $('div', null, 'v8-btns', pn); mkBtn(bt, '離開', '', mdClose);
+      $('div', null, 'v8-hint', pn, '↑↓ 選擇 · Enter 確認 · Esc 離開');
+      mark();
+    }, function (code) {
+      if (code === 'ArrowUp') { idx = (idx + actions.length - 1) % actions.length; mark(); } else if (code === 'ArrowDown') { idx = (idx + 1) % actions.length; mark(); }
+      else if (code === 'Enter' || code === 'NumpadEnter' || code === 'KeyY') run();
+    });
+  }
+  function openInteract(t) {
+    var acts = (t.actions || []).map(function (a) { return { label: a.label, cost: a.cost || 0, run: function () { return G.ai.interact(t.id, a.id); } }; });
+    if (!acts.length) return false;
+    return openMenu(t.name || '路人', '想做什麼？', acts);
+  }
+
+  /* ---------------- 世界小物：販賣機 / 提款機（自行放置） ---------------- */
+  function buildProps() {
+    if (V8U.props || !window.THREE || !G.scene || !G.story || !G.story.shops || !G.story.shops.length) return;
+    var T = THREE, shops = G.story.shops, list = [], w = G.world;
+    var gBox = new T.BoxGeometry(1, 1, 1), mats = {
+      vend: new T.MeshLambertMaterial({ color: 0xc92b3a }), atm: new T.MeshLambertMaterial({ color: 0x6b7280 }),
+      scrV: new T.MeshBasicMaterial({ color: 0x9be8ff, fog: false }), scrA: new T.MeshBasicMaterial({ color: 0x4bff9a, fog: false }) };
+    function spot(d) {
+      for (var r = 2.6; r <= 4.4; r += 0.9) for (var k = 0; k < 8; k++) {
+        var a = k * 0.785 + 0.4, x = d.x + Math.sin(a) * r, z = d.z + Math.cos(a) * r, bad = false;
+        try { if (w && w.isWater && w.isWater(x, z)) bad = true; if (!bad && w && w.collide && w.collide(x, z, 0.7)) bad = true; } catch (e) { }
+        if (!bad) return { x: x, z: z };
+      }
+      return null;
+    }
+    shops.forEach(function (s) {
+      var kind = s.type === 'bank' ? 'atm' : (s.type === 'convenience' || s.type === 'gas') ? 'vend' : null; if (!kind || !s.door) return;
+      var sp = spot(s.door); if (!sp) return;
+      var g = new T.Group(), body = new T.Mesh(gBox, kind === 'vend' ? mats.vend : mats.atm), scr = new T.Mesh(gBox, kind === 'vend' ? mats.scrV : mats.scrA);
+      if (kind === 'vend') { body.scale.set(0.95, 1.9, 0.8); body.position.y = 0.95; scr.scale.set(0.7, 1.0, 0.04); scr.position.set(0, 1.05, 0.42); }
+      else { body.scale.set(0.75, 1.5, 0.55); body.position.y = 0.75; scr.scale.set(0.5, 0.4, 0.04); scr.position.set(0, 1.1, 0.29); }
+      g.add(body); g.add(scr);
+      var gy = 0; try { gy = w.groundHeight ? w.groundHeight(sp.x, sp.z) || 0 : 0; } catch (e) { }
+      g.position.set(sp.x, gy, sp.z); g.rotation.y = Math.atan2(s.door.x - sp.x, s.door.z - sp.z); G.scene.add(g);
+      list.push({ kind: kind, x: sp.x, z: sp.z, label: kind === 'vend' ? '使用販賣機' : '使用提款機', name: kind === 'vend' ? '販賣機' : '提款機' });
+    });
+    V8U.props = list;
+  }
+  function nearestProp(r) {
+    var l = V8U.props, p = P(); if (!l || !p || !p.pos) return null;
+    var best = null, bd = r * r;
+    for (var i = 0; i < l.length; i++) { var dx = l[i].x - p.pos.x, dz = l[i].z - p.pos.z, d = dx * dx + dz * dz; if (d < bd) { bd = d; best = l[i]; } }
+    return best;
+  }
+  function openProp(pr) {
+    var sv = v8s(); if (!sv) return false;
+    if (pr.kind === 'vend') {
+      return openMenu('販賣機', '投幣購買（聲望會影響價格）', [
+        { label: '能量飲料（立即飲用）', cost: sv.adj(sv.items.drink.price), run: function () { var r = sv.buyItem('drink', 1, true); return { message: r.ok ? r.msg : '金額不足' }; } },
+        { label: '零食（立即食用）', cost: sv.adj(sv.items.snack.price), run: function () { var r = sv.buyItem('snack', 1, true); return { message: r.ok ? r.msg : '金額不足' }; } },
+        { label: '能量飲料 ×3（放進背包）', cost: sv.adj(sv.items.drink.price) * 3, run: function () { var r = sv.buyItem('drink', 3, false); return { message: r.ok ? r.msg : '金額不足' }; } }
+      ]);
+    }
+    var b = bankData();
+    return openMenu('提款機', '存款 $' + fmt(b.saving) + (b.loan ? ' · 貸款 $' + fmt(b.loan) : ''), [
+      { label: '提款 $200', run: function () { return { message: bankWithdraw(200) }; } },
+      { label: '提款 $1000', run: function () { return { message: bankWithdraw(1000) }; } },
+      { label: '存款 $500', run: function () { return { message: bankDeposit(500) }; } },
+      { label: '全部存入', run: function () { return { message: bankDeposit(moneyNow()) }; } }
+    ]);
+  }
+
+  /* ---------------- 武器輪盤（依類別分組）、瞄準鏡 ---------------- */
+  function wheelMode() { return !!(G.player && typeof G.player.weaponList === 'function'); }
+  function v8Wheel(rdt) {
+    var ww = S().weaponWheel, W = V8U.wheel, open = !!(ww && ww.open) && !PH.open && !MD.name;
+    if (!V8U.w8) { V8U.w8 = $('div', 'v8-w8', '', root); V8U.w8in = $('div', null, 'in', V8U.w8); V8U.w8cur = $('div', null, 'cur-dot', V8U.w8in); }
+    if (open && !W.on) {
+      W.on = true; W.cx = 0; W.cy = 0; W.hov = -1; W.key = ''; V8U.w8.classList.add('on'); buildW8();
+      var r = V8U.w8in.getBoundingClientRect(); W.cx = r.width / 2; W.cy = r.height / 2;
+    } else if (!open && W.on) {
+      W.on = false; V8U.w8.classList.remove('on');
+      var it = W.items[W.hov];
+      if (it && G.player && G.player.setWeapon && !(G.player.weapon && G.player.weapon.id === it.id)) { try { G.player.setWeapon(it.id); } catch (e) { } }
+      return;
+    }
+    if (!W.on) return;
+    var cells = V8U.w8in.querySelectorAll('.cell'), rr = V8U.w8in.getBoundingClientRect(), hov = -1;
+    for (var i = 0; i < cells.length; i++) {
+      var c = cells[i].getBoundingClientRect(), x = W.cx + rr.left, y = W.cy + rr.top;
+      if (x >= c.left && x <= c.right && y >= c.top && y <= c.bottom) hov = i;
+    }
+    if (hov !== W.hov) { W.hov = hov; for (i = 0; i < cells.length; i++) cells[i].classList.toggle('hov', i === hov); var t = V8U.w8in.querySelector('.tt'); if (t) t.textContent = hov >= 0 ? (W.items[hov].name + ' · ' + (ammoOf(W.items[hov]) || '')) : '移動滑鼠選擇武器，放開 Q 確定'; }
+    V8U.w8cur.style.left = W.cx + 'px'; V8U.w8cur.style.top = W.cy + 'px';
+  }
+  function buildW8() {
+    var W = V8U.wheel, wl = weaponList().filter(function (w) { return w.owned !== false; }), inn = V8U.w8in, curId = G.player && G.player.weapon ? G.player.weapon.id : '';
+    inn.innerHTML = ''; W.items = [];
+    SLOT_KEYS.forEach(function (sk, si) {
+      var g = wl.filter(function (w) { return w._slot === sk; }); if (!g.length) return;
+      var col = $('div', null, 'col', inn); $('div', null, 'gt', col, SLOT_ZH[si]);
+      g.forEach(function (w) {
+        W.items.push(w);
+        var cell = $('div', null, 'cell' + (w.id === curId ? ' cur' : ''), col), cv = $('canvas', null, '', cell); cv.width = 120; cv.height = 56;
+        try { drawGunShape(cv.getContext('2d'), w.id); } catch (e) { }
+        $('div', null, '', cell, esc(w.name || w.id)); $('div', null, '', cell, '<span style="color:#ffb36b">' + esc(ammoOf(w)) + '</span>');
+      });
+    });
+    W.cells = inn.querySelectorAll('.cell');
+    V8U.w8cur = $('div', null, 'cur-dot', inn); $('div', null, 'tt', inn, '移動滑鼠選擇武器，放開 Q 確定');
+  }
+  function v8Scope(on) {
+    if (!V8U.scope) { V8U.scope = $('div', 'v8-scope', '', root, '<i class="h"></i><i class="v"></i><i class="dot"></i>'); }
+    V8U.scope.classList.toggle('on', !!on);
+  }
+
+  /* ---------------- 每幀 ---------------- */
+  function v8Frame(rdt) { try { v8FrameInner(rdt); } catch (e) { if (!V8U.err) { V8U.err = 1; if (window.console) console.error('[ui v8]', e); } } }
+  function v8FrameInner(rdt) {
+    if (!V8U.css) v8css();
+    var p = P(); if (!p) return;
+    if (MD.name && MD.tick) { try { MD.tick(rdt); } catch (e) { } }
+    buildProps();
+    // rep hint
+    var r = typeof p.rep === 'number' ? p.rep : 0;
+    if (V8U.lastRep === null) V8U.lastRep = r;
+    else if (r !== V8U.lastRep) { var d = r - V8U.lastRep; V8U.lastRep = r; repHint({ delta: d, rep: r }); }
+    if (V8U.repT > 0) { V8U.repT -= rdt; if (V8U.repT <= 0 && V8U.repEl) V8U.repEl.className = ''; }
+    if (V8U.bubbleT > 0) { V8U.bubbleT -= rdt; if (V8U.bubbleT <= 0 && V8U.bubble) V8U.bubble.classList.remove('on'); }
+    // scope
+    var sc = !!p.scoped && p.alive !== false && !p.vehicle; v8Scope(sc); if (sc && el.cross) el.cross.classList.remove('on');
+    // interaction scan
+    V8U.niT -= rdt;
+    if (V8U.niT <= 0) {
+      V8U.niT = 0.12; var ni = null, pr = null;
+      if (!MD.name && !PH.open && !p.vehicle && p.alive !== false && !S().paused && !S().chatOpen) {
+        if (G.ai && typeof G.ai.nearestInteractable === 'function') { try { ni = G.ai.nearestInteractable(3.6) || null; } catch (e) { ni = null; } }
+        if (!ni) pr = nearestProp(2.7);
+      }
+      V8U.ni = ni; V8U.prop = pr;
+      if (!V8U.prm) V8U.prm = $('div', 'v8-prompt', '', root);
+      var txt = ni ? '與 ' + esc(ni.name || '路人') + ' 互動' : pr ? esc(pr.label) : '';
+      var k2 = txt; if (k2 !== V8U.prmKey) { V8U.prmKey = k2; V8U.prm.innerHTML = txt ? '<span class="kc">Y</span><span>' + txt + '</span>' : ''; V8U.prm.classList.toggle('on', !!txt); }
+    }
+    stocksTick(rdt);
+    bankTick();
+  }
+  function v8Keys() {
+    window.addEventListener('keydown', function (e) {
+      var s = S();
+      if (e.repeat || isTextTarget(e.target) || !s.running || s.paused || s.chatOpen || MD.name || PH.open || (P() && P().alive === false)) return;
+      if (e.code === 'KeyY') {
+        if (V8U.ni) { e.preventDefault(); openInteract(V8U.ni); }
+        else if (V8U.prop) { e.preventDefault(); openProp(V8U.prop); }
+      } else if (e.code === 'KeyI') { e.preventDefault(); openInventory(); }
+    });
+    ['keydown', 'keyup', 'keypress'].forEach(function (ev) { window.addEventListener(ev, mdKey, true); });
+    window.addEventListener('mousemove', function (e) {
+      var W = V8U.wheel; if (!W.on) return;
+      var r = V8U.w8in.getBoundingClientRect();
+      W.cx = Math.max(0, Math.min(r.width, W.cx + (e.movementX || 0))); W.cy = Math.max(0, Math.min(r.height, W.cy + (e.movementY || 0)));
+    });
+    if (G.on) {
+      G.on('photoRequest', function (d) { takePhoto((d && d.reason) || 'event'); });
+      G.on('shopOpen', function (d) {
+        d = d || {}; var t = d.type || (d.shop && d.shop.type) || 'convenience', sh = d.shop || { type: t };
+        if (t === 'clothes') openTryOn(sh); else if (t === 'gun') openGunShop(sh); else openStore(sh);
+      });
+      G.on('playerDied', function () { mdClose(); });
+      G.on('pause', function (d) { if (d && d.paused) mdClose(); });
+    }
+  }
+
+  /* ================================================================== v8 phone apps ================================================================== */
+  var V8APP = {};
+  var AICON = {
+    camera: '<svg viewBox="0 0 24 24"><path d="M9 4 7.6 6H4.5A2.5 2.5 0 0 0 2 8.5v9A2.5 2.5 0 0 0 4.5 20h15a2.5 2.5 0 0 0 2.5-2.5v-9A2.5 2.5 0 0 0 19.5 6h-3.1L15 4z" fill="#fff"/><circle cx="12" cy="13" r="3.8" fill="#222"/></svg>',
+    album: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3" fill="none" stroke="#fff" stroke-width="2"/><path d="M5 17l4.5-5 3.5 3.5 2.5-2.5L19 17z" fill="#fff"/><circle cx="16" cy="9" r="1.6" fill="#fff"/></svg>',
+    radio: '<svg viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="12" rx="3" fill="#fff"/><path d="M6 8 17 3" stroke="#fff" stroke-width="2" stroke-linecap="round"/><circle cx="16.5" cy="14" r="3" fill="#222"/><rect x="5.5" y="11" width="6" height="1.8" fill="#222"/><rect x="5.5" y="14.5" width="6" height="1.8" fill="#222"/></svg>',
+    weather: '<svg viewBox="0 0 24 24"><circle cx="8.5" cy="8.5" r="3.6" fill="#ffe27a"/><path d="M7 19a4 4 0 0 1 .4-8 5.5 5.5 0 0 1 10.6 1.4A3.3 3.3 0 0 1 17.5 19z" fill="#fff"/></svg>',
+    calc: '<svg viewBox="0 0 24 24"><rect x="4" y="2.5" width="16" height="19" rx="3" fill="#fff"/><rect x="6.5" y="5" width="11" height="4" rx="1" fill="#222"/><g fill="#222"><circle cx="8.5" cy="13" r="1.3"/><circle cx="12" cy="13" r="1.3"/><circle cx="15.5" cy="13" r="1.3"/><circle cx="8.5" cy="17.5" r="1.3"/><circle cx="12" cy="17.5" r="1.3"/><circle cx="15.5" cy="17.5" r="1.3"/></g></svg>',
+    notes: '<svg viewBox="0 0 24 24"><rect x="4.5" y="3" width="15" height="18" rx="2.5" fill="#fff"/><path d="M8 8h8M8 12h8M8 16h5" stroke="#d99a00" stroke-width="1.8" stroke-linecap="round"/></svg>',
+    ride: '<svg viewBox="0 0 24 24"><path d="M5 11l1.6-4.2A2 2 0 0 1 8.5 5.5h7a2 2 0 0 1 1.9 1.3L19 11h1a1.5 1.5 0 0 1 1.5 1.5V17h-2.2a2.3 2.3 0 0 1-4.6 0H9.3a2.3 2.3 0 0 1-4.6 0H2.5v-4.5A1.5 1.5 0 0 1 4 11z" fill="#fff"/></svg>',
+    stocks: '<svg viewBox="0 0 24 24"><path d="M3 18 9 11l4 4 8-9" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M15 6h6v6" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/></svg>',
+    games: '<svg viewBox="0 0 24 24"><path d="M7 7h10a5 5 0 0 1 4.9 6l-.8 4a2.6 2.6 0 0 1-4.5 1.2L15 16H9l-1.6 2.2A2.6 2.6 0 0 1 2.9 17l-.8-4A5 5 0 0 1 7 7z" fill="#fff"/><path d="M8 10v3M6.5 11.5h3" stroke="#222" stroke-width="1.6"/><circle cx="15.5" cy="10.5" r="1.1" fill="#222"/><circle cx="17.8" cy="12.5" r="1.1" fill="#222"/></svg>',
+    pack: '<svg viewBox="0 0 24 24"><path d="M8 7V5.5A2.5 2.5 0 0 1 10.5 3h3A2.5 2.5 0 0 1 16 5.5V7h1.5A2.5 2.5 0 0 1 20 9.5v8A2.5 2.5 0 0 1 17.5 20h-11A2.5 2.5 0 0 1 4 17.5v-8A2.5 2.5 0 0 1 6.5 7zm2 0h4V5.5a.5.5 0 0 0-.5-.5h-3a.5.5 0 0 0-.5.5z" fill="#fff"/><rect x="8" y="12" width="8" height="2" rx="1" fill="#222"/></svg>'
+  };
+  for (var ik in AICON) ICON[ik] = AICON[ik];
+  var NEWAPPS = {
+    camera: { id: 'camera', name: '相機', bg: 'linear-gradient(145deg,#6b7280,#1f2937)' },
+    album: { id: 'album', name: '相簿', bg: 'linear-gradient(145deg,#ffd86b,#ff8a3d)' },
+    radio: { id: 'radio', name: '電台', bg: 'linear-gradient(145deg,#ff6a88,#b4207a)' },
+    weather: { id: 'weather', name: '天氣', bg: 'linear-gradient(145deg,#4fa3ff,#1c5fd1)' },
+    calc: { id: 'calc', name: '計算機', bg: 'linear-gradient(145deg,#ffa63d,#d4640a)' },
+    notes: { id: 'notes', name: '備忘錄', bg: 'linear-gradient(145deg,#ffe27a,#e0a800)' },
+    ride: { id: 'ride', name: '叫車外送', bg: 'linear-gradient(145deg,#2fe0a0,#0a8a63)' },
+    stocks: { id: 'stocks', name: '股票幣', bg: 'linear-gradient(145deg,#2f3a55,#0b0f1d)' },
+    games: { id: 'games', name: '小遊戲', bg: 'linear-gradient(145deg,#a074ff,#5a2fd4)' },
+    pack: { id: 'pack', name: '背包', bg: 'linear-gradient(145deg,#9a7b4f,#4a3720)' }
+  };
+  (function () {
+    var byId = {}; APPS.forEach(function (a) { byId[a.id] = a; }); for (var k in NEWAPPS) byId[k] = NEWAPPS[k];
+    var order = ['map', 'contacts', 'swarmgram', 'camera', 'album', 'bank', 'stocks', 'activities', 'ride', 'radio', 'weather', 'calc', 'notes', 'games', 'pack', 'stats', 'settings'];
+    APPS.length = 0; order.forEach(function (id) { if (byId[id]) APPS.push(byId[id]); });
+  })();
+  function pit(title, sub, em, emCls) { return '<div class="ph-item ph-contact">' + avatar(title, 36) + '<div class="ci"><b>' + esc(title) + '</b><small>' + esc(sub || '') + '</small></div>' + (em ? '<em class="' + (emCls || 'call') + '">' + esc(em) + '</em>' : '') + '</div>'; }
+  function prow(a, b) { return '<div style="display:flex;justify-content:space-between;padding:6px 8px;font-size:13px"><span style="opacity:.7">' + esc(a) + '</span><b>' + b + '</b></div>'; }
+  function rerender() { renderApp(); }
+  function gameDayNum() { return Math.floor((S().time || 0) / 240); }
+
+  /* ---- 相機 / 相簿 ---- */
+  V8APP.camera = {
+    html: function () { var n = photos().length; return '<div class="v8-cam">' + (n >= PHOTO_MAX ? '相簿已滿，拍新照片會刪除最舊的' : '對準畫面，按下快門') + '</div>' + pit('拍照', '相簿 ' + n + '/' + PHOTO_MAX, '快門') + pit('開啟相簿', '檢視已拍的照片', '開啟', 'wait'); },
+    act: function (i) { if (i === 0) { takePhoto('phone'); phFlash('已儲存照片'); rerender(); } else openApp('album'); }
+  };
+  V8APP.album = {
+    html: function () {
+      var l = photos(), h = '';
+      if (V8U.albumView != null && l[V8U.albumView]) {
+        var p = l[V8U.albumView];
+        return '<div class="v8-ph"><img src="' + p.d + '" alt=""></div><div class="ph-sec">' + esc(new Date(p.t).toLocaleString('zh-TW')) + (p.loc ? ' · ' + esc(p.loc) : '') + '</div>' + pit('返回相簿', '', '返回', 'wait') + pit('刪除這張照片', '', '刪除', 'busy');
+      }
+      if (!l.length) return '<div class="ph-empty">相簿是空的，用「相機」拍幾張吧</div>';
+      h += '<div class="ph-sec">相簿 ' + l.length + '/' + PHOTO_MAX + '</div>';
+      l.forEach(function (p) { h += '<div class="ph-item ph-contact"><img class="v8-thumb" src="' + p.d + '" alt=""><div class="ci"><b>' + esc(p.loc || '照片') + '</b><small>' + esc(new Date(p.t).toLocaleString('zh-TW')) + '</small></div><em class="call">檢視</em></div>'; });
+      return h;
+    },
+    act: function (i) {
+      var l = photos();
+      if (V8U.albumView != null) { if (i === 1) { l.splice(V8U.albumView, 1); lsS(PHOTO_KEY, l); } V8U.albumView = null; PH.isel = 0; rerender(); return; }
+      if (l[i]) { V8U.albumView = i; PH.isel = 0; rerender(); }
+    },
+    key: function (code) { if (code === 'Backspace' && V8U.albumView != null) { V8U.albumView = null; PH.isel = 0; rerender(); return true; } return false; }
+  };
+
+  /* ---- 電台 ---- */
+  var STATION_ZH = ['蜂群電台', '棕櫚灣嘻哈', '熱浪迪斯可', '談話 99', '索拉拉拉丁'];
+  V8APP.radio = {
+    html: function () {
+      var a = G.audio, n = a && a.stationCount ? a.stationCount() : 0, cur = a && a.getStation ? a.getStation().station : -1, mm = musicMuted(), h = '';
+      h += pit('音樂', mm ? '目前靜音' : '播放中', mm ? '開啟' : '靜音', mm ? 'wait' : 'busy');
+      h += '<div class="ph-sec">電台（上車後音量最大）</div>';
+      if (!n) return h + '<div class="ph-empty">收音機尚未就緒</div>';
+      for (var i = 0; i < n; i++) h += pit(STATION_ZH[i] || ('電台 ' + (i + 1)), 'FM ' + (88 + i * 3.7).toFixed(1), i === cur ? '播放中' : '點播', i === cur ? 'busy' : 'call');
+      return h;
+    },
+    act: function (i) {
+      var a = G.audio; if (!a) return;
+      if (i === 0) { var m = !musicMuted(); PH.musicMuted = m; if (a.setMusicMuted) a.setMusicMuted(m); }
+      else if (a.setStation) a.setStation(i - 1);
+      rerender();
+    }
+  };
+
+  /* ---- 天氣 ---- */
+  V8APP.weather = {
+    html: function () {
+      var s = S(), rain = (s.weather && s.weather.rain) || 0, tod = s.timeOfDay == null ? 0.35 : s.timeOfDay, hrs = ((tod % 1) + 1) % 1 * 24;
+      var cond = rain > 0.6 ? '大雨' : rain > 0.25 ? '小雨' : rain > 0.05 ? '陰天有雲' : (hrs > 6 && hrs < 18 ? '晴朗' : '晴朗夜空');
+      var temp = Math.round(25 + 6 * Math.sin((tod - 0.3) * 6.283) - rain * 4), h = '';
+      h += '<div class="ph-card" style="background:linear-gradient(135deg,#1c5fd1,#4fa3ff 60%,#9be8ff)"><small>索拉拉州 · 現在</small><div class="bal">' + temp + '°C</div><small>' + cond + '</small></div>';
+      h += prow('降雨強度', Math.round(rain * 100) + '%') + prow('時間', clockStr) + prow('體感', (temp + (rain > 0.3 ? -2 : 1)) + '°C') + prow('能見度', rain > 0.6 ? '差' : rain > 0.25 ? '普通' : '良好');
+      h += '<div class="ph-sec">未來預報</div>';
+      var seed = gameDayNum() * 7 + 3, names = ['晴時多雲', '午後雷陣雨', '晴朗', '陰天', '短暫陣雨', '晴朗炎熱'];
+      for (var i = 1; i <= 3; i++) { var k = (seed + i * 5 + (rain > 0.3 ? 1 : 0)) % names.length; h += prow('第 ' + (gameDayNum() + 1 + i) + ' 天', names[k] + ' ' + (26 + ((seed * i) % 5)) + '°C'); }
+      return h;
+    }
+  };
+
+  /* ---- 計算機 ---- */
+  var CALC = { d: '0', acc: null, op: null, fresh: true };
+  var CALC_KEYS = ['C', '±', '%', '÷', '7', '8', '9', '×', '4', '5', '6', '−', '1', '2', '3', '+', '0', '.', '='];
+  function calcPress(k) {
+    var C = CALC;
+    if (/^[0-9]$/.test(k)) { C.d = (C.fresh || C.d === '0') ? k : (C.d.length < 12 ? C.d + k : C.d); C.fresh = false; }
+    else if (k === '.') { if (C.fresh) { C.d = '0.'; C.fresh = false; } else if (C.d.indexOf('.') < 0) C.d += '.'; }
+    else if (k === 'C') { C.d = '0'; C.acc = null; C.op = null; C.fresh = true; }
+    else if (k === '±') { if (C.d !== '0') C.d = C.d.charAt(0) === '-' ? C.d.slice(1) : '-' + C.d; }
+    else if (k === '%') { C.d = String(+C.d / 100); C.fresh = true; }
+    else { // operator or equals
+      var cur = +C.d;
+      if (C.op && !C.fresh) {
+        var r = C.op === '+' ? C.acc + cur : C.op === '−' ? C.acc - cur : C.op === '×' ? C.acc * cur : (cur === 0 ? NaN : C.acc / cur);
+        C.d = isFinite(r) ? String(+r.toPrecision(10)) : '錯誤'; if (!isFinite(r)) { C.acc = null; C.op = null; C.fresh = true; return; } cur = +C.d;
+      }
+      C.acc = cur; C.op = k === '=' ? null : k; C.fresh = true;
+    }
+  }
+  V8APP.calc = {
+    html: function () {
+      var h = '<div class="v8-disp">' + esc(CALC.d.length > 12 ? (+CALC.d).toPrecision(8) : CALC.d) + '</div><div class="v8-calc">';
+      CALC_KEYS.forEach(function (k) { h += '<div class="ph-item' + (/[÷×−+=]/.test(k) ? ' op' : '') + (k === '0' ? ' w2' : '') + '">' + k + '</div>'; });
+      return h + '</div>';
+    },
+    act: function (i) { calcPress(CALC_KEYS[i]); rerender(); },
+    key: function (code) {
+      var m = { Digit: 1, Numpad: 1 }, k = null, mm = /^(?:Digit|Numpad)([0-9])$/.exec(code);
+      if (mm) k = mm[1]; else if (code === 'Period' || code === 'NumpadDecimal') k = '.'; else if (code === 'NumpadAdd') k = '+'; else if (code === 'Minus' || code === 'NumpadSubtract') k = '−';
+      else if (code === 'NumpadMultiply') k = '×'; else if (code === 'NumpadDivide' || code === 'Slash') k = '÷'; else if (code === 'Equal') k = '=';
+      else if (code === 'KeyC') k = 'C';
+      if (k == null) return false; calcPress(k); rerender(); return true;
+    }
+  };
+
+  /* ---- 備忘錄 ---- */
+  var NOTE_KEY = 'gtaswarm.v8.notes';
+  V8APP.notes = {
+    html: function () {
+      var h = '<input class="v8-in" id="v8-note-in" maxlength="80" placeholder="輸入備忘內容後按 Enter 新增">' + pit('新增備忘', '', '＋');
+      var s = S(), obj = s.objective && s.objective.label, nm = null; try { var ml = G.story && G.story.missionList ? G.story.missionList() : []; for (var i = 0; i < ml.length; i++) if (ml[i].next) nm = ml[i]; } catch (e) { }
+      h += '<div class="ph-sec">任務紀錄</div>';
+      h += prow('目前目標', esc(obj || '無'));
+      h += prow('下一個主線', esc(nm ? nm.title : '全部完成'));
+      if (s.activity) h += prow('進行中活動', esc(s.activity.title));
+      var l = lsJ(NOTE_KEY, []);
+      h += '<div class="ph-sec">我的備忘（' + l.length + '）</div>';
+      if (!l.length) h += '<div class="ph-empty">還沒有備忘</div>';
+      l.forEach(function (t) { h += pit(t.t, new Date(t.at).toLocaleDateString('zh-TW'), '刪除', 'busy'); });
+      return h;
+    },
+    act: function (i) {
+      var inp = document.getElementById('v8-note-in'), l = lsJ(NOTE_KEY, []);
+      if (i === 0) { var t = inp ? inp.value.trim() : ''; if (t) { l.unshift({ t: t.slice(0, 80), at: Date.now() }); lsS(NOTE_KEY, l.slice(0, 40)); PH.isel = 0; rerender(); } else if (inp) inp.focus(); return; }
+      var k = i - 1; if (l[k]) { l.splice(k, 1); lsS(NOTE_KEY, l); rerender(); }
+    },
+    after: function (body) {
+      var inp = body.querySelector('#v8-note-in'); if (!inp) return; stopKeys(inp);
+      inp.addEventListener('keydown', function (e) { if (e.code === 'Enter' || e.code === 'NumpadEnter') { V8APP.notes.act(0); } else if (e.code === 'Escape') inp.blur(); });
+    }
+  };
+
+  /* ---- 叫車 / 外送 ---- */
+  var RIDES = [['計程車', 'sedan', 60], ['跑車', 'sports', 300], ['休旅車', 'suv', 180], ['機車', 'motorbike', 90], ['卡車', 'truck', 150]];
+  var FOODS = [['零食組（零食 ×2）', 'snack', 2, 25], ['飲料組（能量飲料 ×2）', 'drink', 2, 14], ['急救包外送', 'medkit', 1, 70]];
+  function clearSpotNear(p, yaw) {
+    var w = G.world;
+    for (var r = 8; r <= 16; r += 4) for (var k = 0; k < 10; k++) {
+      var a = yaw + Math.PI + (k % 2 ? 1 : -1) * Math.floor(k / 2) * 0.5 + (r > 8 ? 0.3 : 0), x = p.x + Math.sin(a) * r, z = p.z + Math.cos(a) * r, bad = false;
+      try { if (w && w.isWater && w.isWater(x, z)) bad = true; if (!bad && w && w.collide && w.collide(x, z, 2.4)) bad = true; } catch (e) { }
+      if (!bad) return { x: x, z: z, yaw: Math.atan2(p.x - x, p.z - z) };
+    }
+    return { x: p.x + Math.sin(yaw + Math.PI) * 8, z: p.z + Math.cos(yaw + Math.PI) * 8, yaw: yaw };
+  }
+  function callRide(type, cost, label) {
+    var p = P(), sv = v8s(); if (!p || p.vehicle) { phFlash('請先下車再叫車'); return false; }
+    var c = sv ? sv.adj(cost) : cost;
+    if (moneyNow() < c) { phFlash('金額不足'); return false; }
+    if (!G.vehicle || !G.vehicle.spawn) { phFlash('目前無法叫車'); return false; }
+    addMoneyU(-c); tagMoney('叫車'); phFlash(label + ' 已出發，約 3 秒後抵達  -$' + c);
+    setTimeout(function () {
+      var q = P(); if (!q || !S().running || q.alive === false) return;
+      var sp = clearSpotNear(q.pos, q.yaw || 0), v = null;
+      try { v = G.vehicle.spawn(type, sp.x, sp.z, sp.yaw); } catch (e) { }
+      addFeed(v ? label + ' 抵達了，按 F 上車' : '叫車失敗，已退款'); if (!v) addMoneyU(c);
+    }, 3000);
+    return true;
+  }
+  function orderFood(f) {
+    var sv = v8s(), c = sv ? sv.adj(f[3]) : f[3];
+    if (moneyNow() < c) { phFlash('金額不足'); return; }
+    addMoneyU(-c); tagMoney('外送'); phFlash('已下單，15 秒後送達  -$' + c);
+    setTimeout(function () { if (sv && S().running) { sv.addItem(f[1], f[2]); addFeed('外送員送達：' + f[0]); } }, 15000);
+  }
+  V8APP.ride = {
+    html: function () {
+      var sv = v8s(), h = '<div class="ph-sec">叫車到我這裡（先下車）</div>';
+      RIDES.forEach(function (r) { h += pit(r[0], '約 3 秒抵達 · $' + (sv ? sv.adj(r[2]) : r[2]), '呼叫'); });
+      h += '<div class="ph-sec">外送到背包</div>';
+      FOODS.forEach(function (f) { h += pit(f[0], '15 秒送達 · $' + (sv ? sv.adj(f[3]) : f[3]), '下單', 'wait'); });
+      return h;
+    },
+    act: function (i) { if (i < RIDES.length) callRide(RIDES[i][1], RIDES[i][2], RIDES[i][0]); else if (FOODS[i - RIDES.length]) orderFood(FOODS[i - RIDES.length]); }
+  };
+
+  /* ---- 股票 / 加密幣（全部虛構） ---- */
+  var STK_KEY = 'gtaswarm.v8.stocks';
+  var ASSETS = [{ s: 'SWRM', n: '蜂群科技', p: 120, v: 0.012 }, { s: 'SLRA', n: '索拉拉能源', p: 64, v: 0.009 }, { s: 'NEOB', n: '霓虹生技', p: 38, v: 0.02 },
+    { s: 'SWC', n: '蜂群幣（虛構加密幣）', p: 1500, v: 0.035 }, { s: 'MOON', n: '月球幣（虛構加密幣）', p: 3.2, v: 0.07 }];
+  var STK = null, stkAcc = 0, stkSave = 0;
+  function stkInit() {
+    if (STK) return STK;
+    var d = lsJ(STK_KEY, null); STK = { px: {}, hist: {}, hold: {}, cost: {} };
+    ASSETS.forEach(function (a) {
+      STK.px[a.s] = d && d.px && d.px[a.s] > 0 ? d.px[a.s] : a.p; STK.hist[a.s] = d && d.hist && d.hist[a.s] ? d.hist[a.s].slice(-40) : [STK.px[a.s]];
+      STK.hold[a.s] = d && d.hold && d.hold[a.s] > 0 ? d.hold[a.s] : 0; STK.cost[a.s] = d && d.cost && d.cost[a.s] > 0 ? d.cost[a.s] : 0;
+    });
+    return STK;
+  }
+  function gauss() { return (Math.random() + Math.random() + Math.random() - 1.5) / 0.7; }
+  function stocksTick(rdt) {
+    stkInit(); stkAcc += rdt;
+    if (stkAcc < 2.5) return; stkAcc = 0;
+    ASSETS.forEach(function (a) {
+      var p = STK.px[a.s], drift = (a.p - p) / a.p * 0.01;
+      p = Math.max(a.p * 0.08, p * Math.exp(a.v * gauss() + drift)); STK.px[a.s] = p;
+      STK.hist[a.s].push(p); if (STK.hist[a.s].length > 40) STK.hist[a.s].shift();
+    });
+    stkSave++; if (stkSave >= 4) { stkSave = 0; lsS(STK_KEY, STK); }
+    if (PH.open && PH.view === 'stocks') renderApp();
+  }
+  function stkFmt(p) { return p >= 100 ? p.toFixed(1) : p >= 10 ? p.toFixed(2) : p.toFixed(3); }
+  function spark(h) {
+    var mn = Math.min.apply(null, h), mx = Math.max.apply(null, h), r = (mx - mn) || 1, pts = h.map(function (v, i) { return (i / Math.max(1, h.length - 1) * 200).toFixed(1) + ',' + (32 - (v - mn) / r * 30).toFixed(1); }).join(' ');
+    var up = h[h.length - 1] >= h[0];
+    return '<svg class="v8-spark" viewBox="0 0 200 34" preserveAspectRatio="none"><polyline points="' + pts + '" fill="none" stroke="' + (up ? '#8dff9a' : '#ff7a7a') + '" stroke-width="2"/></svg>';
+  }
+  function stkTrade(sym, qty) { // qty>0 buy, <0 sell
+    stkInit(); var px = STK.px[sym];
+    if (qty > 0) {
+      var cost = Math.ceil(px * qty);
+      if (moneyNow() < cost) { phFlash('金額不足'); return; }
+      addMoneyU(-cost); tagMoney('買進 ' + sym); STK.hold[sym] += qty; STK.cost[sym] += cost; phFlash('買進 ' + qty + ' 單位 ' + sym + '  -$' + fmt(cost));
+    } else {
+      var q = Math.min(-qty, STK.hold[sym]); if (q <= 0) { phFlash('沒有持有'); return; }
+      var gain = Math.floor(px * q), avg = STK.cost[sym] / STK.hold[sym]; addMoneyU(gain); tagMoney('賣出 ' + sym);
+      STK.cost[sym] = Math.max(0, STK.cost[sym] - avg * q); STK.hold[sym] -= q; phFlash('賣出 ' + q + ' 單位 ' + sym + '  +$' + fmt(gain));
+    }
+    lsS(STK_KEY, STK);
+  }
+  V8APP.stocks = {
+    html: function () {
+      stkInit(); var h = '';
+      if (V8U.stk) {
+        var a = ASSETS.filter(function (x) { return x.s === V8U.stk; })[0], px = STK.px[a.s], hist = STK.hist[a.s], chg = (px / hist[0] - 1) * 100, hold = STK.hold[a.s], pl = hold ? px * hold - STK.cost[a.s] : 0;
+        h += '<div class="ph-card" style="background:linear-gradient(135deg,#1a1f3a,#3a2a7a)"><small>' + esc(a.s) + ' · ' + esc(a.n) + '</small><div class="bal">$' + stkFmt(px) + '</div><small class="' + (chg >= 0 ? 'v8-up' : 'v8-dn') + '">' + (chg >= 0 ? '▲' : '▼') + ' ' + Math.abs(chg).toFixed(2) + '%</small>' + spark(hist) + '</div>';
+        h += prow('持有', hold + ' 單位') + prow('持倉損益', '<span class="' + (pl >= 0 ? 'v8-up' : 'v8-dn') + '">' + (pl >= 0 ? '+' : '−') + '$' + fmt(Math.abs(pl)) + '</span>');
+        h += pit('買進 1', '$' + stkFmt(px), '買進') + pit('買進 10', '$' + stkFmt(px * 10), '買進') + pit('賣出 1', '', '賣出', 'busy') + pit('全部賣出', '', '賣出', 'busy') + pit('返回', '', '返回', 'wait');
+        return h + '<div class="ph-foot">所有價格皆為虛構，與現實無關</div>';
+      }
+      h += '<div class="ph-sec">虛構市場（隨遊戲時間波動）</div>';
+      ASSETS.forEach(function (a) {
+        var px = STK.px[a.s], hist = STK.hist[a.s], chg = (px / hist[0] - 1) * 100, hold = STK.hold[a.s];
+        h += '<div class="ph-item ph-contact">' + avatar(a.s, 36) + '<div class="ci"><b>' + esc(a.n) + '</b><small>' + a.s + ' · 持有 ' + hold + '</small></div><div style="text-align:right;font-weight:800;font-size:13px">$' + stkFmt(px) + '<div class="' + (chg >= 0 ? 'v8-up' : 'v8-dn') + '" style="font-size:11px">' + (chg >= 0 ? '▲' : '▼') + Math.abs(chg).toFixed(1) + '%</div></div></div>';
+      });
+      return h + '<div class="ph-foot">所有價格皆為虛構，買賣只影響遊戲內現金</div>';
+    },
+    act: function (i) {
+      if (!V8U.stk) { if (ASSETS[i]) { V8U.stk = ASSETS[i].s; PH.isel = 0; rerender(); } return; }
+      var s = V8U.stk;
+      if (i === 0) stkTrade(s, 1); else if (i === 1) stkTrade(s, 10); else if (i === 2) stkTrade(s, -1); else if (i === 3) stkTrade(s, -1e9); else { V8U.stk = null; PH.isel = 0; }
+      rerender();
+    },
+    key: function (code) { if (code === 'Backspace' && V8U.stk) { V8U.stk = null; PH.isel = 0; rerender(); return true; } return false; }
+  };
+
+  /* ---- 銀行（虛構：存款 / 轉帳 / 貸款） ---- */
+  var BANK_KEY = 'gtaswarm.v8.bank';
+  function bankData() { var b = lsJ(BANK_KEY, null) || { saving: 0, loan: 0, day: gameDayNum() }; if (typeof b.saving !== 'number') b.saving = 0; if (typeof b.loan !== 'number') b.loan = 0; return b; }
+  function bankSave(b) { lsS(BANK_KEY, b); }
+  function bankTick() {
+    var d = gameDayNum(), b = bankData(); if (b.day === d) return;
+    var n = Math.max(0, Math.min(20, d - b.day)); b.day = d;
+    for (var i = 0; i < n; i++) { b.saving = Math.floor(b.saving * 1.01); b.loan = Math.ceil(b.loan * 1.03); }
+    bankSave(b);
+  }
+  function bankDeposit(n) { n = Math.floor(n); if (n <= 0) return '沒有可存入的現金'; if (moneyNow() < n) return '現金不足'; var b = bankData(); addMoneyU(-n); b.saving += n; bankSave(b); tagMoney('存款'); return '已存入 $' + fmt(n); }
+  function bankWithdraw(n) { var b = bankData(); n = Math.min(Math.floor(n), b.saving); if (n <= 0) return '存款不足'; b.saving -= n; bankSave(b); addMoneyU(n); tagMoney('提款'); return '已提領 $' + fmt(n); }
+  function bankLoan() { var b = bankData(); if (b.loan > 0) return '請先還清現有貸款'; b.loan = 2000; bankSave(b); addMoneyU(2000); tagMoney('貸款'); return '貸款 $2,000 已入帳（日利 3%）'; }
+  function bankRepay() { var b = bankData(); if (b.loan <= 0) return '目前沒有貸款'; var n = Math.min(b.loan, moneyNow()); if (n <= 0) return '現金不足'; b.loan -= n; addMoneyU(-n); bankSave(b); tagMoney('還款'); return b.loan > 0 ? '已還款 $' + fmt(n) + '，尚欠 $' + fmt(b.loan) : '貸款已還清'; }
+  function bankTransfer(who, n, repGain) {
+    if (moneyNow() < n) return '現金不足'; addMoneyU(-n); tagMoney('轉帳 — ' + who);
+    var sv = v8s(); if (repGain && sv) sv.addRep(repGain, '捐款'); return '已轉帳 $' + fmt(n) + ' 給' + who + (repGain ? '（聲望 +' + repGain + '）' : '');
+  }
+  var BANK_ACTS = [
+    ['存入 $500', function () { return bankDeposit(500); }], ['存入全部現金', function () { return bankDeposit(moneyNow()); }],
+    ['提領 $500', function () { return bankWithdraw(500); }], ['提領全部存款', function () { return bankWithdraw(1e12); }],
+    ['轉帳：慈善基金 $200', function () { return bankTransfer('慈善基金', 200, 2); }], ['轉帳：朋友小莉 $100', function () { return bankTransfer('小莉', 100, 0); }],
+    ['貸款 $2,000（日利 3%）', bankLoan], ['還款', bankRepay]];
+
+  /* ---- 小遊戲（貪食蛇 / 記憶翻牌） ---- */
+  var SN = null, MEM = null, HS_KEY = 'gtaswarm.v8.hs';
+  function snakeStop() { if (SN && SN.iv) { clearInterval(SN.iv); SN.iv = null; } }
+  function snakeStart() {
+    snakeStop(); SN = { g: 12, s: [{ x: 5, y: 6 }, { x: 4, y: 6 }, { x: 3, y: 6 }], d: { x: 1, y: 0 }, nd: { x: 1, y: 0 }, f: null, score: 0, over: false, iv: null, paid: false };
+    snakeFood(); SN.iv = setInterval(snakeTick, 150); snakeDraw();
+  }
+  function snakeFood() { for (var k = 0; k < 80; k++) { var f = { x: (Math.random() * SN.g) | 0, y: (Math.random() * SN.g) | 0 }; if (!SN.s.some(function (c) { return c.x === f.x && c.y === f.y; })) { SN.f = f; return; } } }
+  function snakeTick() {
+    if (!SN || !PH.open || PH.view !== 'games' || V8U.game !== 'snake') { snakeStop(); return; }
+    if (SN.over) return;
+    SN.d = SN.nd; var h = { x: SN.s[0].x + SN.d.x, y: SN.s[0].y + SN.d.y };
+    if (h.x < 0 || h.y < 0 || h.x >= SN.g || h.y >= SN.g || SN.s.some(function (c) { return c.x === h.x && c.y === h.y; })) { SN.over = true; snakePay(); snakeDraw(); return; }
+    SN.s.unshift(h); if (h.x === SN.f.x && h.y === SN.f.y) { SN.score++; snakeFood(); } else SN.s.pop();
+    snakeDraw();
+  }
+  function snakePay() {
+    var hs = lsJ(HS_KEY, {}); if (SN.score > (hs.snake || 0)) { hs.snake = SN.score; lsS(HS_KEY, hs); }
+    var pay = Math.min(150, SN.score * 5); if (pay > 0 && !SN.paid) { SN.paid = true; addMoneyU(pay); tagMoney('小遊戲'); phFlash('貪食蛇獎金 +$' + pay); }
+  }
+  function snakeDraw() {
+    var cv = document.getElementById('v8-snake'); if (!cv || !SN) return;
+    var c = cv.getContext('2d'), u = cv.width / SN.g;
+    c.fillStyle = '#0a1a10'; c.fillRect(0, 0, cv.width, cv.height);
+    c.fillStyle = '#ff4f6a'; c.beginPath(); c.arc((SN.f.x + .5) * u, (SN.f.y + .5) * u, u * .38, 0, 6.283); c.fill();
+    SN.s.forEach(function (s, i) { c.fillStyle = i ? '#2fbf71' : '#8dff9a'; c.fillRect(s.x * u + 1, s.y * u + 1, u - 2, u - 2); });
+    if (SN.over) { c.fillStyle = 'rgba(0,0,0,.6)'; c.fillRect(0, 0, cv.width, cv.height); c.fillStyle = '#fff'; c.font = '800 20px ' + FFX; c.textAlign = 'center'; c.fillText('遊戲結束', cv.width / 2, cv.height / 2 - 6); c.font = '600 13px ' + FFX; c.fillText('按 Enter 重玩 · Backspace 返回', cv.width / 2, cv.height / 2 + 18); }
+    var sc = document.getElementById('v8-snake-sc'); if (sc) sc.textContent = '分數 ' + SN.score;
+  }
+  function memStart() {
+    var sy = ['🍎', '🍋', '🍇', '🍓', '🍒', '🥝', '🍑', '🍍'], d = sy.concat(sy);
+    for (var i = d.length - 1; i > 0; i--) { var j = (Math.random() * (i + 1)) | 0, t = d[i]; d[i] = d[j]; d[j] = t; }
+    MEM = { c: d.map(function (s) { return { s: s, up: false, done: false }; }), first: -1, lock: false, moves: 0, paid: false };
+  }
+  V8APP.games = {
+    html: function () {
+      var hs = lsJ(HS_KEY, {}), h = '';
+      if (V8U.game === 'snake') {
+        return '<div style="text-align:center;font:800 13px ' + FFX + '"><span id="v8-snake-sc">分數 ' + (SN ? SN.score : 0) + '</span> · 最高 ' + (hs.snake || 0) + '</div><canvas id="v8-snake" class="v8-snake" width="240" height="240"></canvas><div class="ph-foot">方向鍵控制 · Enter 重玩 · Backspace 返回 · 每分 $5（最多 $150）</div>';
+      }
+      if (V8U.game === 'mem') {
+        if (!MEM) memStart();
+        h += '<div style="text-align:center;font:800 13px ' + FFX + ';margin:4px">步數 ' + MEM.moves + ' · 最少 ' + (hs.mem || '—') + '</div><div class="v8-mem">';
+        MEM.c.forEach(function (c) { h += '<div class="ph-item' + (c.up || c.done ? ' up' : '') + (c.done ? ' done' : '') + '">' + (c.up || c.done ? c.s : '?') + '</div>'; });
+        h += '</div>';
+        if (MEM.c.every(function (c) { return c.done; })) h += pit('再玩一次', '全部配對成功！', '重玩');
+        return h + '<div class="ph-foot">Backspace 返回</div>';
+      }
+      return pit('貪食蛇', '最高分 ' + (hs.snake || 0), '開始') + pit('記憶翻牌', '最少步數 ' + (hs.mem || '—'), '開始') + '<div class="ph-foot">小遊戲會給少量獎金</div>';
+    },
+    act: function (i) {
+      if (V8U.game === 'snake') { snakeStart(); return; }
+      if (V8U.game === 'mem') {
+        if (MEM.c.every(function (c) { return c.done; })) { memStart(); rerender(); return; }
+        var c = MEM.c[i]; if (!c || c.up || c.done || MEM.lock) return;
+        c.up = true;
+        if (MEM.first < 0) MEM.first = i;
+        else {
+          MEM.moves++; var a = MEM.c[MEM.first], b = c, fi = MEM.first; MEM.first = -1;
+          if (a.s === b.s) {
+            a.done = b.done = true; a.up = b.up = false;
+            if (MEM.c.every(function (x) { return x.done; }) && !MEM.paid) { MEM.paid = true; var pay = Math.max(20, 160 - MEM.moves * 6), hs = lsJ(HS_KEY, {}); if (!hs.mem || MEM.moves < hs.mem) { hs.mem = MEM.moves; lsS(HS_KEY, hs); } addMoneyU(pay); tagMoney('小遊戲'); phFlash('全部配對！獎金 +$' + pay); }
+          } else { MEM.lock = true; setTimeout(function () { a.up = false; b.up = false; MEM.lock = false; if (PH.open && PH.view === 'games') rerender(); }, 650); }
+        }
+        rerender(); return;
+      }
+      V8U.game = i === 0 ? 'snake' : 'mem'; PH.isel = 0; if (V8U.game === 'snake') snakeStart(); else memStart(); rerender();
+    },
+    after: function () { if (V8U.game === 'snake') { if (!SN || !SN.iv && !SN.over) snakeStart(); else snakeDraw(); } },
+    key: function (code) {
+      if (V8U.game === 'snake' && SN) {
+        var m = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1], KeyA: [-1, 0], KeyD: [1, 0], KeyW: [0, -1], KeyS: [0, 1] }[code];
+        if (m) { if (!(m[0] === -SN.d.x && m[1] === -SN.d.y)) SN.nd = { x: m[0], y: m[1] }; return true; }
+        if (code === 'Enter' || code === 'NumpadEnter') { snakeStart(); return true; }
+      }
+      if ((V8U.game === 'snake' || V8U.game === 'mem') && code === 'Backspace') { snakeStop(); V8U.game = null; PH.isel = 0; rerender(); return true; }
+      return false;
+    }
+  };
+
+  /* ---- 背包 ---- */
+  V8APP.pack = {
+    html: function () {
+      var sv = v8s(), h = ''; if (!sv) return '<div class="ph-empty">背包尚未就緒</div>';
+      h += prow('聲望', esc(sv.repTitle()) + '（' + sv.rep() + '）');
+      var l = sv.invList(); h += '<div class="ph-sec">道具（Enter 使用）</div>';
+      if (!l.length) h += '<div class="ph-empty">背包是空的</div>';
+      l.forEach(function (it) { h += pit(it.ic + ' ' + it.name, it.desc + ' · ×' + it.count, '使用'); });
+      return h;
+    },
+    act: function (i) { var sv = v8s(), l = sv ? sv.invList() : [], it = l[i]; if (!it) return; var r = sv.useItem(it.id); phFlash(r.msg || ''); rerender(); }
+  };
+
+  /* ---- 聯絡人：非主線人脈 ---- */
+  var V8CONTACTS = [
+    ['阿武', '軍火商・快遞一把武器（價格 ×1.2）'], ['老K', '接案人・隨機給你一個委託'], ['小莉', '計程車司機・叫計程車（$60）'],
+    ['林醫師', '遠距診療 $80，生命回滿'], ['眼鏡', '情報販子・在地圖標記最近的槍械行']];
+  function v8ContactsHtml() { var h = '<div class="ph-sec">人脈</div>'; V8CONTACTS.forEach(function (c) { h += pit(c[0], c[1], '撥打'); }); return h; }
+  function v8ContactAct(i) {
+    var sv = v8s(), c = V8CONTACTS[i]; if (!c || !sv) return;
+    if (i === 0) {
+      var wl = weaponList().filter(function (w) { return !w.owned && w.price > 0 && w.price * 1.2 <= moneyNow(); });
+      if (!wl.length) { phFlash('阿武：「你的錢不夠，或是你已經什麼都有了。」'); return; }
+      var w = wl[(Math.random() * wl.length) | 0], cost = sv.adj(Math.round(w.price * 1.2));
+      if (!G.player || !G.player.giveWeapon) { phFlash('阿武：「貨還沒到。」'); return; }
+      if (!sv.spend(cost, 'weapon')) return;
+      try { G.player.giveWeapon(w.id, (w.mag || 12) * 2); } catch (e) { }
+      phFlash('阿武送來了 ' + w.name + '  -$' + cost); tagMoney('武器快遞');
+    } else if (i === 1) {
+      var ids = ['courier', 'jog', 'garbage', 'drone', 'bodyguard', 'fishing'].filter(function (id) { var inf = G.story.getActivities().activities.filter(function (a) { return a.id === id; })[0]; return inf && inf.available; });
+      if (!ids.length) { phFlash('老K：「現在沒案子。」'); return; }
+      var pk = ids[(Math.random() * ids.length) | 0]; phFlash('老K：「這件交給你。」'); if (G.story.startActivity(pk)) closePhone();
+    } else if (i === 2) callRide('sedan', 60, '計程車');
+    else if (i === 3) { var p = P(); if (p.hp >= (p.maxHp || 100)) { phFlash('林醫師：「你很健康。」'); return; } if (!sv.spend(sv.adj(80), 'doctor')) return; G.story.healPlayer(999); phFlash('林醫師：「好多了。」  -$' + sv.adj(80)); tagMoney('診療'); }
+    else if (i === 4) {
+      var shops = G.story.shops || [], pp = P().pos, best = null, bd = 1e12;
+      shops.forEach(function (s) { if (s.type !== 'gun') return; var d = (s.door.x - pp.x) * (s.door.x - pp.x) + (s.door.z - pp.z) * (s.door.z - pp.z); if (d < bd) { bd = d; best = s; } });
+      if (best) { sv.setWaypoint(best.door.x, best.door.z, best.nameZh || '槍械行'); phFlash('眼鏡：「地圖上標好了。」'); } else phFlash('眼鏡：「查不到。」');
+    }
+  }
+  function v8Active() { return !!(V8APP[PH.view]); }
+  function v8Leave() { snakeStop(); V8U.albumView = null; V8U.game = null; V8U.stk = null; }
+
+  function bankHtml(p) {
+    var b = bankData(), h = '';
+    h += '<div class="ph-card"><small>索拉拉聯邦銀行 · 虛構帳戶</small><div class="bal">$' + fmt(p.money) + '</div><small>現金 · 存款 $' + fmt(b.saving) + (b.loan ? ' · 貸款 $' + fmt(b.loan) : '') + ' · ' + esc(bankOwner()) + '</small></div>';
+    h += '<div class="ph-sec">存款 / 轉帳 / 貸款（存款日利 1%）</div>';
+    BANK_ACTS.forEach(function (a) { h += pit(a[0], '', '執行'); });
+    h += '<div class="ph-sec">近期交易</div>';
+    if (!PH.tx.length) h += '<div class="ph-empty">目前沒有交易紀錄</div>';
+    for (var i = 0; i < PH.tx.length; i++) {
+      var t = PH.tx[i];
+      h += '<div class="ph-row2" style="display:flex;align-items:center;gap:10px;padding:7px 8px;font-size:13px"><span class="ic ' + (t.a > 0 ? 'p' : 'n') + '">' + (t.a > 0 ? '+' : '−') + '</span><div class="ci" style="flex:1"><b>' + esc(t.l) + '</b><small style="display:block;opacity:.55">' + ago(t.t) + '</small></div><em class="' + (t.a > 0 ? 'p' : 'n') + '">' + (t.a > 0 ? '+$' : '−$') + fmt(Math.abs(t.a)) + '</em></div>';
+    }
+    return h;
+  }
+
   function init(game) {
     if (inited) return; inited = true;
     G = game || Game;
     loadBest();
     buildDOM();
+    v8css(); v8Keys();
     syncGfx();
     hasSaveLoaded = hasSave();
     if (S().phoneOpen === undefined) S().phoneOpen = false;
@@ -2575,9 +3700,11 @@
         } else if (e.code === 'Escape' && el.ctl.classList.contains('on')) el.ctl.classList.remove('on');
         return;
       }
+      if (PH.open && PH.unlocked && V8APP[PH.view] && V8APP[PH.view].key && V8APP[PH.view].key(e.code, e)) { e.preventDefault(); e.stopImmediatePropagation(); return; }
       if (e.code === 'ArrowUp') {
         e.preventDefault();
         if (e.repeat) return;
+        if (PH.open && PH.view === 'home' && PH.sel >= 3) { PH.sel -= 3; phSel(); return; }
         if (PH.open) closePhone(); else if (canOpenPhone()) openPhone();
         return;
       }
@@ -2707,6 +3834,7 @@
     updateSubs(rdt);
     updateInteract();
     updateRobbery();
+    v8Frame(rdt);
     if (mapHeld) drawFullMap();
     updateNet(rdt);
 
@@ -2716,7 +3844,7 @@
       phClock(false);
       if (PH.view === 'map') drawPhoneMap();
       PH.refT -= rdt;
-      if (PH.refT <= 0) { PH.refT = 0.5; if (PH.view === 'bank' || PH.view === 'stats' || PH.view === 'contacts' || PH.view === 'swarmgram' || PH.view === 'activities') renderApp(); }
+      if (PH.refT <= 0) { PH.refT = 0.5; if (PH.view === 'bank' || PH.view === 'stats' || PH.view === 'contacts' || PH.view === 'swarmgram' || PH.view === 'activities' || PH.view === 'weather' || PH.view === 'radio' || PH.view === 'pack') renderApp(); }
     }
   }
 
@@ -2729,7 +3857,9 @@
     closePhone: function () { closePhone(); },
     isPhoneOpen: function () { return PH.open; },
     addPost: function (d) { addPost(d); },
-    invalidateMap: function () { TER.cv = null; TER.tries = 0; }
+    invalidateMap: function () { TER.cv = null; TER.tries = 0; },
+    openTryOn: openTryOn, openGunShop: openGunShop, openStore: openStore, openCasino: openCasino, openInventory: openInventory, openMenu: openMenu,
+    takePhoto: takePhoto, props: function () { return V8U.props; }, showBubble: showBubble, isModalOpen: function () { return !!MD.name; }, closeModal: mdClose
   };
   Game.modules = Game.modules || {};
   Game.modules.ui = { init: init, update: update };

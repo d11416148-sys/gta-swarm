@@ -1891,6 +1891,8 @@
     tryEnter: tryEnter,
     exit: function () { return exitVehicle(false); },
     damage: damage,
+    ignite: function (v) { if (v && !v.dead) startBurning(v); },
+    isLowDetail: isLow,
     explode: explode,
     repair: repair,
     hpFraction: hpFraction,

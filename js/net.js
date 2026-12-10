@@ -15,7 +15,10 @@
   var STALE_S = 15;            // hide avatar if no snapshot for this long (server only sends changed players)
   var DEAD_SHOW = 3;
   var COLORS = [0xe63946, 0x2a9df4, 0x2ec4b6, 0xffbe0b, 0xfb5607, 0xff006e, 0x8338ec, 0x06d6a0];
-  var WDMG = { fists: { dmg: 18, pellets: 1, spread: 0 }, pistol: { dmg: 25, pellets: 1, spread: 0.004 }, smg: { dmg: 13, pellets: 1, spread: 0.02 }, shotgun: { dmg: 14, pellets: 6, spread: 0.07 } };
+  var WDMG = { fists: { dmg: 18, pellets: 1, spread: 0 }, pistol: { dmg: 25, pellets: 1, spread: 0.004 }, smg: { dmg: 14, pellets: 1, spread: 0.02 }, shotgun: { dmg: 14, pellets: 6, spread: 0.07 },
+    // v8 fallbacks (live values come from Game.player.weapons; this table is only used if that is missing)
+    bat: { dmg: 48, pellets: 1, spread: 0 }, machete: { dmg: 62, pellets: 1, spread: 0 }, crowbar: { dmg: 52, pellets: 1, spread: 0 },
+    uzi: { dmg: 11, pellets: 1, spread: 0.034 }, rifle: { dmg: 24, pellets: 1, spread: 0.011 }, sniper: { dmg: 100, pellets: 1, spread: 0 }, flamer: { dmg: 6, pellets: 1, spread: 0.07 } };
 
   var S = null;                // Game.state.net
   var ws = null, myId = 0, myName = '', wsGen = 0;
@@ -377,7 +380,7 @@
       tO.copy(cam.position).addScaledVector(tD, t0);
     } else tO.copy(ev.pos);
     var range = wid === 'shotgun' ? 60 : 160;
-    var pellets = max(1, def.pellets | 0), cap = pellets > 1 ? 45 : 250;
+    var pellets = max(1, def.pellets | 0), cap = pellets > 1 ? 45 : 100; // 100 = relay's per-hit ceiling (room.js drops anything above)
     var bx = tD.x, by = tD.y, bz = tD.z;
     if (pellets > 1) { tR.set(bz, 0, -bx).normalize(); tU.set(by * tR.z - bz * tR.y, bz * tR.x - bx * tR.z, bx * tR.y - by * tR.x); }
     var any = false, key;

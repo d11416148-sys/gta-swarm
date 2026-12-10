@@ -105,10 +105,10 @@
   /* ------------------------------------------------------------------ shops & safehouses */
   var shops = [], houses = [], fallbackMade = false, worldShopsRef = null, worldHousesRef = null;
   var SHOP_INFO = {
-    convenience: { label: 'S', color: '#4be3a0', buy: '買零食 $10', rob: true },
-    gas: { label: 'S', color: '#ffb347', buy: '買零食 $10', rob: true },
-    gun: { label: 'A', color: '#ff5a5a', buy: '補滿彈藥 $200', rob: false },
-    clothes: { label: 'C', color: '#c77dff', buy: '換新衣服 $100', rob: true },
+    convenience: { label: 'S', color: '#4be3a0', buy: '購物（飲料零食）', rob: true },
+    gas: { label: 'S', color: '#ffb347', buy: '購物（飲料零食）', rob: true },
+    gun: { label: 'A', color: '#ff5a5a', buy: '槍械商店', rob: false },
+    clothes: { label: 'C', color: '#c77dff', buy: '試衣間', rob: true },
     bank: { label: '$', color: '#5ad1ff', buy: '', rob: false }
   };
   function buildShops() {
@@ -685,7 +685,7 @@
     var pl = G.player;
     return !!((pl && pl.aiming) || (G.input && G.input.rightDown));
   }
-  function armed() { var w = G.player && G.player.weapon; return !w || (w.id !== 'fists' && !w.melee); }
+  function armed() { var w = G.player && G.player.weapon; return !w || (!/^fist/.test(String(w.id)) && !w.melee); }
   function updateRobbery(dt) {
     var pp = P().pos, st = S();
     if (rob) {
@@ -759,10 +759,12 @@
     if (n.kind === 'house') return (wanted() > 0 ? '先甩掉警察才能使用安全屋' : 'G  存檔 / 睡覺 - ' + houseName(n.o)) + '  |  ' + HEAL_LINE;
     var s = n.o, info = SHOP_INFO[s.type] || {};
     if (s.type === 'bank') return null;
+    if (s.type === 'clothes') return 'G  進入試衣間（試穿免費）- ' + shopLabel(s) + (info.rob ? '  |  右鍵瞄準店員可搶劫' : '') + '  |  ' + HEAL_LINE;
+    if (s.type === 'gun') return 'G  槍械商店 - ' + shopLabel(s) + '  |  ' + HEAL_LINE;
     return 'G  ' + (info.buy || '購物') + ' - ' + shopLabel(s) + (info.rob ? '  |  右鍵瞄準店員可搶劫' : '') + '  |  ' + HEAL_LINE;
   }
   function interact() {
-    if (P().alive === false) return false;
+    if (P().alive === false || S().uiModal) return false;
     if (story.failed && !run && now() < retryUntil && !(onFoot() && nearestDoor())) return retry();
     if (!onFoot()) return false;
     var n = nearestDoor();
@@ -773,36 +775,7 @@
   }
   function pay(n) { if ((P().money || 0) < n) { feed('錢不夠（需要 $' + n + '）'); return false; } addMoney(-n); return true; }
   function buyAt(s) {
-    var p = P();
-    if (s.type === 'convenience' || s.type === 'gas') {
-      if (p.hp >= p.maxHp) { feed('你不餓'); return false; }
-      if (!pay(10)) return false;
-      p.hp = Math.min(p.maxHp || 100, p.hp + 25); feed('零食 +25 生命  -$10'); emit('shopPurchase', { shop: s.def, item: 'snacks', cost: 10 }); return true;
-    }
-    if (s.type === 'gun') {
-      if (!pay(200)) return false;
-      var pl = G.player;
-      if (pl) {
-        if (typeof pl.refillAmmo === 'function') { try { pl.refillAmmo(); } catch (e) {} }
-        if (typeof pl.unlockWeapon === 'function') { try { pl.unlockWeapon('smg'); pl.unlockWeapon('shotgun'); } catch (e) {} }
-        var ws = pl.weapons;
-        if (ws && ws.length) for (var i = 0; i < ws.length; i++) if (ws[i] && ws[i].max != null) ws[i].clip = ws[i].max;
-        if (pl.weapon && pl.weapon.max != null) pl.weapon.clip = pl.weapon.max;
-        if (pl.ammo && pl.ammo.max != null) pl.ammo.clip = pl.ammo.max;
-      }
-      feed('彈藥已補滿  -$200'); emit('shopPurchase', { shop: s.def, item: 'ammo', cost: 200 }); emit('ammoRefill', {}); return true;
-    }
-    if (s.type === 'clothes') {
-      if (!pay(100)) return false;
-      var ch = curChar(), seed = (story.outfits[ch] || 1) + 1 + ((Math.random() * 1000) | 0);
-      story.outfits[ch] = seed;
-      applyOutfit(ch, seed);
-      emit('outfitChanged', { character: ch, seed: seed });
-      emit('shopPurchase', { shop: s.def, item: 'outfit', cost: 100 });
-      feed(charName(ch) + '換了新衣服  -$100');
-      if (Math.random() < 0.6) post(ch, pick(['新造型，請問哪位？', '購物療法 > 真正的心理治療', '如果你看到我這麼好看，不，你什麼都沒看到']), 'drama');
-      return true;
-    }
+    if (s.type === 'convenience' || s.type === 'gas' || s.type === 'gun' || s.type === 'clothes') return openShopUI(s);
     feed(shopName(s) + '已打烊'); return false;
   }
   function applyOutfit(ch, seed) {
@@ -835,7 +808,7 @@
     var data = {
       v: 1, savedAt: Date.now(), money: P().money || 0, completed: story.completed.slice(), storyComplete: story.storyComplete,
       current: curChar(), outfits: outfitsSnapshot(), stats: JSON.parse(JSON.stringify(stats)), timeOfDay: S().timeOfDay,
-      v7: { shards: Object.keys(V7.shards).filter(function (k) { return V7.shards[k]; }), bounty: V7.bounty, armor: P().armor || 0 }
+      v7: { shards: Object.keys(V7.shards).filter(function (k) { return V7.shards[k]; }), bounty: V7.bounty, armor: P().armor || 0 }, v8: v8Save()
     };
     try { ls.setItem(SAVE_KEY, JSON.stringify(data)); } catch (e) { return false; }
     emit('gameSaved', { data: data, silent: !!silent });
@@ -860,6 +833,7 @@
       if (d.v7.bounty && d.v7.bounty.items) V7.bounty = d.v7.bounty;
       if (typeof d.v7.armor === 'number') { P().armor = Math.max(0, Math.min(MAX_ARMOR, d.v7.armor)); }
     }
+    v8Load(d.v8);
     loaded = d;
     emit('gameLoaded', { data: d });
     return true;
@@ -876,7 +850,7 @@
     story.completed = []; story.storyComplete = false; story.failed = null; loaded = null;
     story.outfits = { lucia: 1, jason: 1 };
     for (var s in stats) stats[s] = 0;
-    V7.shards = {}; V7.bounty = null; genBounty();
+    V7.shards = {}; V7.bounty = null; genBounty(); v8Reset();
     emit('gameReset', {});
     return true;
   }
@@ -918,6 +892,7 @@
     if (cm) b.push({ x: cm.x, z: cm.z, type: 'story', color: cm.m.contact === 'jason' ? '#4fa3ff' : '#ff4fa3', label: cm.m.contact === 'jason' ? 'J' : 'L', name: cm.m.title, missionId: cm.m.id });
     if (run && run.target) b.push({ x: run.target.x, z: run.target.z, type: 'objective', color: '#ffd23c', label: '', name: S().mission ? S().mission.steps[S().mission.current].label : '' });
     for (i = 0; i < gang.length; i++) if (gang[i].alive) b.push({ x: gang[i].pos.x, z: gang[i].pos.z, type: 'enemy', color: '#ff3344', label: '' });
+    if (V8.wp) b.push({ x: V8.wp.x, z: V8.wp.z, type: 'objective', color: '#4fa3ff', label: 'W', name: V8.wp.name });
     b = b.concat(v7Blips());
     S().blips = b;
   }
@@ -1355,6 +1330,8 @@
       else if (id === 'trial') ok = startRace(def, false);
       else if (id === 'taxi' || id === 'delivery' || id === 'ambulance') ok = startJob(def);
       else if (id === 'vigilante' || id === 'arena') ok = startFight(def);
+      else if (id === 'casino') { if (G.ui && G.ui.openCasino) { G.ui.openCasino(); return true; } feed('賭場暫時無法使用'); return false; }
+      else ok = v8StartActivity(id, def);
     } catch (e) { if (window.console) console.error('[story] activity', e); ok = false; if (ACT) endAct(false, '發生錯誤'); }
     return !!(ok && ACT);
   }
@@ -1554,7 +1531,7 @@
     if (!ACT) { return; }
     if (run) { endAct(false, '主線任務開始'); return; }
     if (P().alive === false) return;
-    if (ACT.kind === 'race') updateRace(dt); else if (ACT.kind === 'job') updateJob(dt); else if (ACT.kind === 'fight') updateFight(dt);
+    if (ACT.kind === 'race') updateRace(dt); else if (ACT.kind === 'job') updateJob(dt); else if (ACT.kind === 'fight') updateFight(dt); else if (ACT.kind === 'v8' && ACT.upd) ACT.upd(ACT, dt);
   }
 
   function v7Blips() {
@@ -1582,6 +1559,478 @@
     V7.prevX = kx; V7.prevV = kv;
   }
 
+  /* ================================================================== v8 (Systems): inventory, rep, try-on, shops, new activities */
+  var V8 = { owned: { lucia: [], jason: [] }, inv: { drink: 2, snack: 2, medkit: 1 }, chips: 1000, gPrev: false, gEdge: false, flashOn: false, flashLight: null,
+    wp: null, lastRep: 0, bobber: null, repT: 0 };
+  stats.heists = 0; stats.fishCaught = 0; stats.chaseWins = 0;
+  var ITEMS = {
+    drink: { name: '能量飲料', price: 8, desc: '回復 15 生命', ic: '🥤' },
+    snack: { name: '零食', price: 10, desc: '回復 25 生命', ic: '🍪' },
+    medkit: { name: '急救包', price: 60, desc: '生命回滿', ic: '🩹' },
+    armor: { name: '防彈衣', price: 150, desc: '護甲補滿', ic: '🛡' },
+    lockpick: { name: '開鎖器', price: 80, desc: '撬開附近載具；搶劫時間減半', ic: '🔑' },
+    flashlight: { name: '手電筒', price: 40, desc: '開關手電筒（夜間照明）', ic: '🔦' }
+  };
+  var ITEM_ORDER = ['drink', 'snack', 'medkit', 'armor', 'lockpick', 'flashlight'];
+  var STORE_STOCK = { convenience: ['drink', 'snack', 'medkit', 'flashlight'], gas: ['drink', 'snack', 'flashlight'], gun: ['armor', 'lockpick'] };
+
+  function rep() { var p = P(); if (typeof p.rep !== 'number') p.rep = 0; return p.rep; }
+  function addRep(n, why) {
+    var p = P(), b = rep(); p.rep = Math.max(-100, Math.min(100, b + n));
+    if (p.rep !== b) emit('repChanged', { rep: p.rep, delta: p.rep - b, reason: why || '' });
+    return p.rep;
+  }
+  function repTitle() { var r = rep(); return r >= 60 ? '街頭英雄' : r >= 25 ? '好市民' : r > -25 ? '路人' : r > -60 ? '麻煩人物' : '惡名昭彰'; }
+  // 聲望高 → 折扣；聲望低 → 漲價
+  function priceMul() { var r = rep(); return r >= 60 ? 0.85 : r >= 25 ? 0.93 : r <= -60 ? 1.3 : r <= -25 ? 1.15 : 1; }
+  function adj(n) { return Math.max(1, Math.round(n * priceMul())); }
+  function spend(n, label) {
+    n = Math.round(n);
+    if ((P().money || 0) < n) { feed('金額不足（需要 $' + n + '）'); return false; }
+    addMoney(-n); if (label) emit('shopPurchase', { item: label, cost: n }); return true;
+  }
+  function invCount(id) { return V8.inv[id] || 0; }
+  function addItem(id, n) { if (!ITEMS[id]) return false; V8.inv[id] = Math.max(0, invCount(id) + (n || 1)); emit('inventoryChanged', { id: id, count: V8.inv[id] }); return true; }
+  function invList() {
+    var out = [];
+    for (var i = 0; i < ITEM_ORDER.length; i++) { var id = ITEM_ORDER[i]; if (invCount(id) > 0) out.push({ id: id, name: ITEMS[id].name, desc: ITEMS[id].desc, count: invCount(id), ic: ITEMS[id].ic }); }
+    return out;
+  }
+  function buyItem(id, n, useNow) {
+    var it = ITEMS[id]; n = n || 1; if (!it) return { ok: false, msg: '沒有這個商品' };
+    var cost = adj(it.price) * n;
+    if (!spend(cost, id)) return { ok: false, msg: '金額不足' };
+    addItem(id, n);
+    var msg = '購買 ' + it.name + ' ×' + n + '  -$' + cost;
+    if (useNow) { var r = useItem(id); msg += '  ' + (r.msg || ''); }
+    feed(msg); return { ok: true, msg: msg, cost: cost };
+  }
+  function setFlash(on) {
+    V8.flashOn = !!on;
+    try {
+      if (!window.THREE || !G.camera) return;
+      if (!V8.flashLight) {
+        var l = new THREE.SpotLight(0xfff2cc, 1.6, 70, 0.5, 0.5, 1); l.position.set(0.2, -0.1, 0);
+        l.target.position.set(0, 0, -12); G.camera.add(l); G.camera.add(l.target); V8.flashLight = l;
+        if (G.scene && G.camera.parent !== G.scene) G.scene.add(G.camera);
+      }
+      V8.flashLight.visible = V8.flashOn;
+    } catch (e) {}
+  }
+  function useItem(id) {
+    var p = P(), it = ITEMS[id];
+    if (!it || p.alive === false) return { ok: false, msg: '無法使用' };
+    if (id === 'flashlight') { if (invCount(id) < 1) return { ok: false, msg: '沒有手電筒' }; setFlash(!V8.flashOn); return { ok: true, msg: V8.flashOn ? '手電筒已開啟' : '手電筒已關閉' }; }
+    if (invCount(id) < 1) return { ok: false, msg: '沒有這個道具' };
+    var msg = '';
+    if (id === 'drink' || id === 'snack' || id === 'medkit') {
+      var mx = p.maxHp || 100;
+      if (p.hp >= mx) return { ok: false, msg: '生命值已滿' };
+      var amt = id === 'drink' ? 15 : id === 'snack' ? 25 : mx;
+      var got = healPlayer(amt); msg = '生命 +' + Math.round(got); emit('pickup', { kind: 'health', amount: got });
+    } else if (id === 'armor') {
+      if ((p.armor || 0) >= MAX_ARMOR) return { ok: false, msg: '護甲已滿' };
+      addArmor(MAX_ARMOR); msg = '穿上防彈衣'; emit('pickup', { kind: 'armor', amount: MAX_ARMOR });
+    } else if (id === 'lockpick') {
+      var pp = p.pos, best = null, bd = 100, vs = S().vehicles || [];
+      for (var i = 0; i < vs.length; i++) { var v = vs[i]; if (!v || v.dead || !v.pos) continue; var dd = d2(pp.x, pp.z, v.pos.x, v.pos.z); if (dd < bd) { bd = dd; best = v; } }
+      if (!best) return { ok: false, msg: '附近沒有載具' };
+      best.locked = false; best.alarm = false; msg = '撬開了車門';
+      if (onFoot() && G.vehicle && G.vehicle.tryEnter && bd < 16) { try { G.vehicle.tryEnter(); msg += '並坐進去'; } catch (e) {} }
+    }
+    addItem(id, -1); feed(it.name + '：' + msg);
+    return { ok: true, msg: msg };
+  }
+  function ownedOutfits(ch) {
+    var l = (V8.owned[ch] || []).slice();
+    var pl = G.player;
+    if (pl && typeof pl.ownedOutfits === 'function') { try { (pl.ownedOutfits(ch) || []).forEach(function (id) { if (l.indexOf(id) < 0) l.push(id); }); } catch (e) {} }
+    return l;
+  }
+  function outfitOwned(ch, id) { return ownedOutfits(ch).indexOf(id) >= 0; }
+  function wearOutfit(ch, id) {
+    story.outfits[ch] = id; applyOutfit(ch, id);
+    emit('outfitChanged', { character: ch, seed: id, id: id });
+  }
+  function buyOutfit(ch, id, price) {
+    price = Math.max(0, Math.round(price || 0));
+    if (outfitOwned(ch, id)) { wearOutfit(ch, id); return { ok: true, free: true, msg: '已換上（已擁有）' }; }
+    var cost = adj(price);
+    if ((P().money || 0) < cost) { feed('金額不足'); return { ok: false, msg: '金額不足' }; }
+    addMoney(-cost);
+    if (!V8.owned[ch]) V8.owned[ch] = [];
+    V8.owned[ch].push(id);
+    wearOutfit(ch, id);
+    emit('shopPurchase', { item: 'outfit', cost: cost, outfit: id });
+    feed(charName(ch) + '買下並換上新衣服  -$' + cost);
+    save(true);
+    return { ok: true, cost: cost, msg: '購買完成  -$' + cost };
+  }
+  function refillAmmo(price) {
+    var cost = adj(price == null ? 200 : price);
+    if (!spend(cost, 'ammo')) return false;
+    var pl = G.player;
+    if (pl) {
+      if (typeof pl.refillAmmo === 'function') { try { pl.refillAmmo(); } catch (e) {} }
+      var ws = pl.weapons;
+      if (ws && ws.length) for (var i = 0; i < ws.length; i++) if (ws[i] && ws[i].max != null) ws[i].clip = ws[i].max;
+      if (pl.weapon && pl.weapon.max != null) pl.weapon.clip = pl.weapon.max;
+      if (pl.ammo && pl.ammo.max != null) pl.ammo.clip = pl.ammo.max;
+    }
+    feed('彈藥已補滿  -$' + cost); emit('ammoRefill', {}); return true;
+  }
+  function setWaypoint(x, z, name) {
+    if (x == null) { V8.wp = null; return; }
+    V8.wp = { x: x, z: z, name: name || '標記地點' }; feed('已在地圖標記：' + V8.wp.name);
+  }
+
+  /* ---- shop entry points (UI owns the panels; fall back gracefully) ---- */
+  function openShopUI(s) {
+    var ui = G.ui;
+    if (s.type === 'clothes') {
+      if (ui && ui.openTryOn) { ui.openTryOn(s); return true; }
+      feed('試衣間暫時無法使用'); return false;
+    }
+    if (s.type === 'gun') {
+      if (ui && ui.openGunShop) { ui.openGunShop(s); return true; }
+      return refillAmmo(200);
+    }
+    if (ui && ui.openStore) { ui.openStore(s); return true; }
+    var p = P();
+    if (p.hp >= p.maxHp) { feed('你不餓'); return false; }
+    if (!pay(adj(10))) return false;
+    healPlayer(25); feed('零食 +25 生命'); return true;
+  }
+
+  /* ---- new activities ---- */
+  var V8ACT = {}, V8_DEFS = [
+    { id: 'heist', title: '搶劫小店', desc: '撬開保險箱後甩開警察逃跑', reward: '$900 起', veh: false },
+    { id: 'chase', title: '飛車追逐', desc: '追上逃跑的車並攔停或撞毀它', reward: '$1400', veh: true },
+    { id: 'bodyguard', title: '保鑣護送', desc: '護送 VIP 走到目的地，擊退埋伏', reward: '$1600', veh: false },
+    { id: 'fishing', title: '釣魚', desc: '到岸邊拋竿，抓準時機收竿', reward: '依魚獲', veh: false },
+    { id: 'jog', title: '慢跑', desc: '徒步跑完 4 個檢查點', reward: '$600 起', veh: false },
+    { id: 'boxing', title: '拳擊擂台', desc: '徒手打倒 3 位對手', reward: '$1800', veh: false },
+    { id: 'casino', title: '賭場（虛構籌碼）', desc: '21 點與輪盤，使用遊戲內籌碼', reward: '籌碼', veh: false },
+    { id: 'drone', title: '無人機偵察', desc: '前往 3 個地點拍照（按 G）', reward: '$900', veh: false },
+    { id: 'courier', title: '外送員', desc: '取餐後限時送到 3 個地址', reward: '$500 起', veh: false },
+    { id: 'garbage', title: '垃圾清運', desc: '沿街收集 5 袋垃圾（開卡車更快）', reward: '$900', veh: false },
+    { id: 'parkour', title: '跑酷收集', desc: '限時蒐集 8 顆高處光球（需要跳躍）', reward: '$1200', veh: false },
+    { id: 'undercover', title: '警察臥底', desc: '混入幫派取得證據，別被識破', reward: '$2800', veh: false }
+  ];
+  ACT_DEFS.push.apply(ACT_DEFS, V8_DEFS);
+  function sidewalkNear(minD, maxD, from) {
+    var w = G.world;
+    for (var i = 0; i < 50; i++) {
+      var q = w && w.randomSidewalkPoint ? w.randomSidewalkPoint() : pRand(); if (!q || isWater(q.x, q.z)) continue;
+      var d = Math.sqrt(d2(q.x, q.z, from.x, from.z)); if (d >= minD && d <= maxD) return { x: q.x, z: q.z };
+    }
+    return findRoadAt(minD, maxD, from);
+  }
+  function v8Act(def, kind, extra) {
+    var o = { kind: 'v8', k: kind, steps: [], si: 0, started: {}, left: 0, limit: 0, footOnly: false, cleanup: function () {}, upd: null };
+    for (var k in extra) o[k] = extra[k];
+    beginAct(def, o); return o;
+  }
+  function pubTimer(o) { o.pub.timer = o.left; o.pub.timerMode = 'left'; }
+  // generic step runner; returns 'done' when all steps finished
+  function runSteps(o, dt) {
+    var s = o.steps[o.si]; if (!s) return 'done';
+    var a = o.pub, pp = pPos();
+    if (!o.started[o.si]) { o.started[o.si] = true; if (s.onStart) s.onStart(o); if (s.banner) actBanner(s.banner[0], s.banner[1], '#ffd23c'); }
+    if (s.x != null) { setBeam('act', s, s.color || 0xffd23c, 1); setActObj(s.x, s.z, s.label); } else { setBeam('act', null); setActObj(null); }
+    a.text = s.text || s.label || ''; a.progress = (o.si + 1) + '/' + o.steps.length;
+    var done = false;
+    if (s.check) done = !!s.check(o, dt);
+    else {
+      var inR = s.x != null && d2(pp.x, pp.z, s.x, s.z) < s.r * s.r && (!s.foot || onFoot());
+      if (s.hold) {
+        if (inR) s.t = (s.t || 0) + dt; else s.t = Math.max(0, (s.t || 0) - dt * 0.6);
+        if (s.t > 0) a.progress += '  ' + Math.min(100, Math.round(100 * s.t / s.hold)) + '%';
+        done = (s.t || 0) >= s.hold;
+      } else if (s.key) { done = inR && V8.gEdge; if (inR) a.text = (s.text || s.label) + '（按 G）'; }
+      else done = inR;
+    }
+    if (done) { if (s.onDone) s.onDone(o); o.si++; if (o.si < o.steps.length) { var nx = o.steps[o.si]; feed('下一步：' + (nx.label || '')); } }
+    return o.si >= o.steps.length ? 'done' : 'run';
+  }
+  function v8CommonFail(o, dt) {
+    if (P().alive === false) { endAct(false, '你倒下了'); return true; }
+    if (o.limit > 0) { o.left -= dt; pubTimer(o); if (o.left <= 0) { endAct(false, '超過時限'); return true; } }
+    if (o.footOnly && !onFoot()) { o.offT = (o.offT || 0) + dt; o.pub.text = '請下車徒步進行'; if (o.offT > 8) { endAct(false, '不能搭車'); return true; } } else o.offT = 0;
+    return false;
+  }
+  function stepsUpd(o, dt) {
+    if (v8CommonFail(o, dt)) return;
+    if (o.extra && o.extra(o, dt)) return;
+    if (runSteps(o, dt) === 'done') { var pay2 = typeof o.pay === 'function' ? o.pay(o) : o.pay; endAct(true, o.okMsg || '', pay2); }
+  }
+
+  // --- 搶劫小店
+  V8ACT.heist = { start: function (def) {
+    var pp = pPos(), best = null, bd = Infinity;
+    for (var i = 0; i < shops.length; i++) { var s = shops[i]; if (s.type !== 'convenience' && s.type !== 'gas' && s.type !== 'clothes') continue; var dd = d2(pp.x, pp.z, s.door.x, s.door.z); if (dd < bd) { bd = dd; best = s; } }
+    if (!best) { feed('附近沒有可搶的店'); return false; }
+    var door = best.door, loot = Math.round(rand(500, 900) / 10) * 10, pick2 = invCount('lockpick') > 0;
+    var o = v8Act(def, 'steps', { limit: 400, left: 400, loot: loot, upd: stepsUpd, okMsg: '成功帶著贓款逃脫' });
+    o.pay = function () { return 400 + loot; };
+    o.steps = [
+      { label: '前往目標商店', x: door.x, z: door.z, r: 6, foot: true, text: '前往 ' + shopName(best) },
+      { label: '撬開保險箱', x: door.x, z: door.z, r: 7, foot: true, hold: pick2 ? 3 : 6, text: '待在店內，撬開保險箱', color: 0xff5a5a,
+        onStart: function () { if (pick2) { addItem('lockpick', -1); feed('使用開鎖器，時間減半'); } setWanted(Math.max(wanted(), 2)); },
+        onDone: function () { setWanted(Math.max(wanted(), 3)); emit('robberyCompleted', { shop: best.def, amount: loot, heist: true }); stats.robberies++; stats.heists++; addRep(-6, '搶劫'); feed('得手！快逃！'); } },
+      { label: '甩開警察', x: null, text: '遠離現場並甩開通緝', check: function (o2, dt) {
+          var far = d2(pPos().x, pPos().z, door.x, door.z) > 140 * 140;
+          o2.calm = (far && wanted() === 0) ? (o2.calm || 0) + dt : 0; o2.pub.progress = far ? '已拉開距離' + (wanted() > 0 ? '，通緝中' : '') : '離開現場 140 m';
+          return o2.calm > 3; } }
+    ];
+    actBanner(def.title, '前往商店，得手後甩開警察', '#ff5a5a'); return true;
+  } };
+
+  // --- 慢跑 / 無人機偵察 / 外送員 / 垃圾清運 / 警察臥底（步驟型）
+  V8ACT.jog = { start: function (def) {
+    var pp = pPos(), cur = { x: pp.x, z: pp.z }, pts = [];
+    for (var i = 0; i < 4; i++) { var q = sidewalkNear(70, 130, cur); if (!q) { feed('找不到路線'); return false; } pts.push(q); cur = q; }
+    var o = v8Act(def, 'steps', { limit: 170, left: 170, footOnly: true, upd: stepsUpd, okMsg: '體力超好' });
+    o.pay = function () { return 600 + Math.round(Math.max(0, o.left) * 4 / 5) * 5; };
+    o.steps = pts.map(function (q, k) { return { label: '檢查點 ' + (k + 1) + '/4', x: q.x, z: q.z, r: 5, foot: true, text: '用跑的！（Shift 奔跑）' }; });
+    actBanner(def.title, '徒步依序跑完 4 個檢查點', '#4be3a0'); return true;
+  } };
+  V8ACT.drone = { start: function (def) {
+    var pp = pPos(), cur = { x: pp.x, z: pp.z }, pts = [];
+    for (var i = 0; i < 3; i++) { var q = sidewalkNear(60, 150, cur); if (!q) return false; pts.push(q); cur = q; }
+    var o = v8Act(def, 'steps', { limit: 240, left: 240, upd: stepsUpd, okMsg: '偵察照片已回傳', pay: 900 });
+    o.steps = pts.map(function (q, k) { return { label: '偵察點 ' + (k + 1) + '/3', x: q.x, z: q.z, r: 14, key: true, text: '抵達後拍照',
+      onDone: function () { emit('photoRequest', { reason: 'drone', index: k }); } }; });
+    actBanner(def.title, '到 3 個偵察點按 G 拍照', '#35f4ff'); return true;
+  } };
+  V8ACT.courier = { start: function (def) {
+    var pp = pPos(), shop = null, bd = Infinity;
+    for (var i = 0; i < shops.length; i++) { var s = shops[i]; if (s.type !== 'convenience' && s.type !== 'gas') continue; var dd = d2(pp.x, pp.z, s.door.x, s.door.z); if (dd < bd) { bd = dd; shop = s; } }
+    var from = shop ? shop.door : pp, cur = { x: from.x, z: from.z }, pts = [];
+    for (i = 0; i < 3; i++) { var q = sidewalkNear(80, 190, cur); if (!q) return false; pts.push(q); cur = q; }
+    var o = v8Act(def, 'steps', { limit: 260, left: 260, upd: stepsUpd, okMsg: '全部送達，好評！' });
+    o.pay = function () { return 500 + Math.round(Math.max(0, o.left) * 2 / 5) * 5; };
+    o.steps = [{ label: '到店裡取餐', x: from.x, z: from.z, r: 7, text: '前往取餐：' + (shop ? shopName(shop) : '商店') }].concat(pts.map(function (q, k) { return { label: '送達 ' + (k + 1) + '/3', x: q.x, z: q.z, r: 7, text: '把餐點送到客人手上' }; }));
+    actBanner(def.title, '取餐後送到 3 個地址（機車最快）', '#ffb347'); return true;
+  } };
+  V8ACT.garbage = { start: function (def) {
+    var pp = pPos(), cur = { x: pp.x, z: pp.z }, pts = [], truck = P().vehicle && P().vehicle.type === 'truck';
+    for (var i = 0; i < 5; i++) { var q = findRoadAt(50, 140, cur); if (!q) return false; pts.push(q); cur = q; }
+    var o = v8Act(def, 'steps', { limit: 220, left: 220, upd: stepsUpd, okMsg: '街道乾淨了' });
+    o.pay = function () { return 900 + (P().vehicle && P().vehicle.type === 'truck' ? 300 : 0); };
+    o.steps = pts.map(function (q, k) { return { label: '垃圾袋 ' + (k + 1) + '/5', x: q.x, z: q.z, r: 6, hold: 1.2, text: '靠近垃圾袋停留一下裝車', color: 0x9aff6a }; });
+    actBanner(def.title, truck ? '卡車清運加成 +$300' : '提示：開卡車完成有加成', '#9aff6a'); return true;
+  } };
+  V8ACT.undercover = { start: function (def) {
+    var pp = pPos(), a1 = sidewalkNear(80, 150, pp), a2 = a1 && sidewalkNear(70, 140, a1), a3 = a2 && sidewalkNear(80, 160, a2);
+    if (!a3) return false;
+    var o = v8Act(def, 'steps', { limit: 420, left: 420, upd: stepsUpd, okMsg: '證據已交給警方', pay: 2800,
+      cleanup: function () { clearGang(); },
+      extra: function () { if (wanted() >= 2) { endAct(false, '身分曝光，通緝過高'); return true; } return false; } });
+    o.steps = [
+      { label: '與線人接頭', x: a1.x, z: a1.z, r: 6, hold: 4, foot: true, text: '假裝交易，取得信任（別惹到警察）' },
+      { label: '潛入幫派據點', x: a2.x, z: a2.z, r: 8, key: true, text: '偷拍幫派交易',
+        onStart: function () { spawnGang(3, a2.x, a2.z, 10); }, onDone: function () { emit('photoRequest', { reason: 'evidence' }); clearGang(); addRep(5, '臥底'); } },
+      { label: '把證據交給警方', x: a3.x, z: a3.z, r: 6, hold: 3, foot: true, text: '把證據交給接應的警探' }
+    ];
+    actBanner(def.title, '別被識破：通緝 2 星以上任務失敗', '#4fa3ff'); return true;
+  } };
+
+  // --- 跑酷收集
+  V8ACT.parkour = { start: function (def) {
+    if (!window.THREE || !G.scene) return false;
+    var pp = pPos(), orbs = [], geo = new THREE.SphereGeometry(0.55, 12, 10), mat = new THREE.MeshBasicMaterial({ color: 0x35f4ff, transparent: true, opacity: 0.9, fog: false });
+    for (var i = 0; i < 8; i++) {
+      var ang = i / 8 * 6.283 + rand(-0.3, 0.3), rr = rand(18, 48), x = pp.x + Math.sin(ang) * rr, z = pp.z + Math.cos(ang) * rr;
+      if (blocked(x, z, 1)) { var sp = openSpot(x, z, 1); x = sp.x; z = sp.z; }
+      var y = gh(x, z) + (i % 2 ? 2.1 : 1.0), m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); G.scene.add(m); orbs.push({ m: m, x: x, y: y, z: z, got: false });
+    }
+    v8Act(def, 'parkour', { limit: 80, left: 80, orbs: orbs, upd: updParkour,
+      cleanup: function () { for (var j = 0; j < orbs.length; j++) G.scene.remove(orbs[j].m); orbs.length = 0; } });
+    actBanner(def.title, '跳起來吃掉 8 顆光球', '#35f4ff'); return true;
+  } };
+  function updParkour(o, dt) {
+    if (v8CommonFail(o, dt)) return;
+    var pp = P().pos, n = 0, near = null, nd = Infinity;
+    for (var i = 0; i < o.orbs.length; i++) {
+      var b = o.orbs[i]; if (b.got) { n++; continue; }
+      b.m.rotation.y += dt * 2; b.m.position.y = b.y + Math.sin(now() * 3 + i) * 0.15;
+      var dd = d2(pp.x, pp.z, b.x, b.z), dy = (pp.y || 0) + 0.9 - b.y;
+      if (dd < 2.2 * 2.2 && Math.abs(dy) < 1.5) { b.got = true; b.m.visible = false; n++; feed('光球 ' + n + '/' + o.orbs.length); if (G.audio && G.audio.playDing) G.audio.playDing(); }
+      else if (dd < nd) { nd = dd; near = b; }
+    }
+    o.pub.text = '跳起來收集高處光球'; o.pub.progress = n + '/' + o.orbs.length;
+    if (near) { setBeam('act', { x: near.x, z: near.z }, 0x35f4ff, 0.8); setActObj(near.x, near.z, '光球'); }
+    if (n >= o.orbs.length) endAct(true, '全部收集', 1200 + Math.round(o.left) * 5);
+  }
+
+  // --- 釣魚
+  var FISH = [['小鯖魚', 40], ['吳郭魚', 55], ['鱸魚', 120], ['黑鯛', 180], ['石斑魚', 260], ['旗魚', 400]];
+  function shoreSpot(from) {
+    for (var r = 25; r <= 320; r += 18) for (var k = 0; k < 18; k++) {
+      var a = k / 18 * 6.283 + r * 0.1, x = from.x + Math.sin(a) * r, z = from.z + Math.cos(a) * r;
+      if (isWater(x, z) || blocked(x, z, 0.8)) continue;
+      for (var d = 0; d < 4; d++) { var wx = x + Math.sin(d * 1.571) * 5, wz = z + Math.cos(d * 1.571) * 5; if (isWater(wx, wz)) return { x: x, z: z, wx: wx, wz: wz }; }
+    }
+    return null;
+  }
+  V8ACT.fishing = { start: function (def) {
+    var sp = shoreSpot(pPos()); if (!sp) { feed('附近沒有可釣魚的水邊'); return false; }
+    v8Act(def, 'fish', { sp: sp, st: 'go', t: 0, catches: [], total: 0, limit: 200, left: 200, upd: updFish,
+      cleanup: function () { if (V8.bobber) V8.bobber.visible = false; } });
+    actBanner(def.title, '前往岸邊釣點，抓準時機收竿', '#4fa3ff'); return true;
+  } };
+  function updFish(o, dt) {
+    if (v8CommonFail(o, dt)) return;
+    var sp = o.sp, a = o.pub, pp = P().pos;
+    if (window.THREE && G.scene && !V8.bobber) { V8.bobber = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), new THREE.MeshBasicMaterial({ color: 0xff3344, fog: false })); G.scene.add(V8.bobber); }
+    if (V8.bobber) { V8.bobber.visible = o.st !== 'go'; V8.bobber.position.set(sp.wx, (G.world && G.world.waterLevel != null ? G.world.waterLevel : -0.3) + 0.1 + (o.st === 'bite' ? Math.sin(now() * 30) * 0.12 : 0), sp.wz); }
+    if (o.st === 'go') {
+      setBeam('act', sp, 0x4fa3ff, 1); setActObj(sp.x, sp.z, '釣點'); a.text = '前往岸邊釣點'; a.progress = '';
+      if (d2(pp.x, pp.z, sp.x, sp.z) < 5 * 5 && onFoot()) { o.st = 'idle'; setBeam('act', null); setActObj(null); }
+      return;
+    }
+    a.progress = '已釣到 ' + o.catches.length + ' 條';
+    if (d2(pp.x, pp.z, sp.x, sp.z) > 14 * 14) { a.text = '回到釣點'; return; }
+    if (o.st === 'idle') { a.text = '按 G 拋竿'; if (V8.gEdge) { o.st = 'wait'; o.t = rand(2, 5); if (G.audio && G.audio.playSplash) G.audio.playSplash(false); } }
+    else if (o.st === 'wait') { a.text = '等待魚上鉤…'; o.t -= dt; if (V8.gEdge) { o.st = 'idle'; feed('太早收竿了'); } else if (o.t <= 0) { o.st = 'bite'; o.t = 1.3; actBanner('魚上鉤了！', '快按 G 收竿', '#ff5a5a'); if (G.audio && G.audio.playDing) G.audio.playDing(); } }
+    else if (o.st === 'bite') {
+      a.text = '魚上鉤了！快按 G！'; o.t -= dt;
+      if (V8.gEdge) { var f = pick(FISH), w = rand(0.6, 3.2), val = Math.round(f[1] * (0.7 + w / 3) / 5) * 5; o.catches.push({ n: f[0], v: val }); o.total += val; stats.fishCaught++;
+        feed('釣到 ' + f[0] + '（' + w.toFixed(1) + ' 公斤）價值 $' + val); o.st = 'idle'; }
+      else if (o.t <= 0) { o.st = 'idle'; feed('魚跑掉了'); }
+    }
+    if (o.catches.length >= 4) endAct(true, '滿載而歸', o.total);
+    else if (o.left < 1.2 && o.catches.length) endAct(true, '時間到，收穫 ' + o.catches.length + ' 條', o.total);
+  }
+
+  // --- 拳擊擂台（徒手）
+  V8ACT.boxing = { start: function (def) {
+    var pp = P().pos, o = v8Act(def, 'box', { round: 0, rounds: 3, cd: 0, fighter: null, pause: 3, upd: updBox, center: { x: pp.x, z: pp.z },
+      cleanup: function () { if (o.fighter && o.fighter.alive) removePed(o.fighter); o.fighter = null; } });
+    actBanner(def.title, '收起武器（按 1 拳頭）用拳頭打倒 3 位對手', '#ff9a3c'); return true;
+  } };
+  function updBox(o, dt) {
+    if (P().alive === false) { endAct(false, '你倒下了'); return; }
+    var a = o.pub, pp = P().pos;
+    if (armed()) { a.text = '請換成拳頭（按 1）才能開打'; a.progress = '第 ' + Math.max(1, o.round) + '/' + o.rounds + ' 回合'; return; }
+    if (!o.fighter || !o.fighter.alive) {
+      if (o.fighter && !o.fighter.alive) { if (o.round >= o.rounds) { endAct(true, '三連勝！', 1800); addRep(2, '拳擊'); return; } addMoney(150); feed('第 ' + o.round + ' 回合獲勝 +$150'); removePed(o.fighter); o.fighter = null; o.pause = 3; }
+      o.pause -= dt; a.text = '下一位對手準備中…'; a.progress = '第 ' + o.round + '/' + o.rounds + ' 回合';
+      if (o.pause <= 0) {
+        var ang = rand(0, 6.283), x = pp.x + Math.sin(ang) * 6, z = pp.z + Math.cos(ang) * 6, p = spawnPed(x, z);
+        if (!p) { endAct(false, '無法生成對手'); return; }
+        p.role = 'boxer'; p.hp = 55 + o.round * 15; o.round++; o.fighter = p; o.cd = 1; tintPed(p, 0xd23b2a);
+        (function (ped) { var orig = ped.takeHit; ped.takeHit = function (dmg, src) { var w0 = wanted(); orig.call(ped, dmg, src); setWanted(w0); if (ped.alive) { ped.state = 'walk'; ped.fleeT = 0; ped.panic = false; } }; })(p);
+        actBanner('第 ' + o.round + ' 回合', '開打！', '#ff9a3c');
+      }
+      return;
+    }
+    var f = o.fighter, dx = pp.x - f.pos.x, dz = pp.z - f.pos.z, dist = Math.sqrt(dx * dx + dz * dz) || 1;
+    f.state = 'walk'; f.fleeT = 0; f.panic = false; f.cx = pp.x; f.cz = pp.z;
+    if (dist > 1.5) { var sp = 2.6 * dt; f.pos.x += dx / dist * sp; f.pos.z += dz / dist * sp; f.yaw = Math.atan2(dx, dz); if (f.mesh) { f.mesh.position.set(f.pos.x, f.pos.y || 0, f.pos.z); f.mesh.rotation.y = f.yaw; } }
+    o.cd -= dt;
+    if (dist < 1.9 && o.cd <= 0) { o.cd = 1.1; if (G.damagePlayer) G.damagePlayer(5 + o.round * 1.5, 'fists'); }
+    setBeam('act', f.pos, 0xff9a3c, 0.8); setActObj(f.pos.x, f.pos.z, '對手');
+    a.text = '用拳頭打倒對手'; a.progress = '第 ' + o.round + '/' + o.rounds + ' 回合  對手生命 ' + Math.max(0, Math.round(f.hp));
+  }
+
+  // --- 保鑣護送
+  V8ACT.bodyguard = { start: function (def) {
+    var pp = pPos(), a1 = sidewalkNear(60, 110, pp), a2 = a1 && sidewalkNear(60, 110, a1), a3 = a2 && sidewalkNear(60, 110, a2);
+    if (!a3) return false;
+    var vip = spawnPed(pp.x + 2, pp.z + 2); if (!vip) { feed('找不到 VIP'); return false; }
+    vip.role = 'vip'; vip.hp = 120;
+    v8Act(def, 'vip', { vip: vip, wps: [a1, a2, a3], wi: 0, ambush: false, farT: 0, upd: updVip, limit: 360, left: 360, vx: pp.x + 2, vz: pp.z + 2,
+      cleanup: function () { if (vip && vip.alive) removePed(vip); clearGang(); } });
+    actBanner(def.title, 'VIP 會自己走，請貼身保護', '#ffd23c'); return true;
+  } };
+  function updVip(o, dt) {
+    if (v8CommonFail(o, dt)) return;
+    var vip = o.vip, a = o.pub, pp = P().pos;
+    if (!vip.alive || !pedPresent(vip)) { endAct(false, 'VIP 出事了'); return; }
+    var w = o.wps[o.wi], dxp = pp.x - o.vx, dzp = pp.z - o.vz, dpl = Math.sqrt(dxp * dxp + dzp * dzp);
+    var alive = gangAlive();
+    if (dpl > 70) { o.farT += dt; if (o.farT > 15) { endAct(false, '你離 VIP 太遠'); return; } } else o.farT = 0;
+    var wait = dpl > 18 || alive > 0;
+    if (!wait) {
+      var dx = w.x - o.vx, dz = w.z - o.vz, d = Math.sqrt(dx * dx + dz * dz);
+      if (d < 3) {
+        o.wi++;
+        if (o.wi >= o.wps.length) { endAct(true, 'VIP 平安抵達', 1600 + Math.round(vip.hp) * 2); addRep(4, '護送'); return; }
+        if (o.wi === 2 && !o.ambush) { o.ambush = true; spawnGang(3, o.vx, o.vz, 16); actBanner('埋伏！', '幫派分子出現了', '#ff5a5a'); }
+        return;
+      }
+      var sp = 1.9 * dt; o.vx += dx / d * sp; o.vz += dz / d * sp; vip.yaw = Math.atan2(dx, dz);
+    }
+    vip.pos.x = o.vx; vip.pos.z = o.vz; vip.state = 'walk'; vip.fleeT = 0; vip.panic = false; vip.mode = 'chat'; vip.idle = 1e9;
+    if (vip.mesh) { vip.mesh.position.set(o.vx, gh(o.vx, o.vz), o.vz); vip.mesh.rotation.y = vip.yaw || 0; }
+    setBeam('act', w, 0xffd23c, 1); setActObj(w.x, w.z, 'VIP 目的地');
+    a.text = alive > 0 ? '擊倒埋伏的歹徒' : (dpl > 18 ? '靠近 VIP 他才會走' : '跟著 VIP 前進'); a.progress = '路段 ' + (o.wi + 1) + '/' + o.wps.length + '  VIP 生命 ' + Math.round(vip.hp);
+  }
+
+  // --- 飛車追逐
+  V8ACT.chase = { start: function (def) {
+    var pth = buildPath(900); if (!pth || pth.path.length < 20) { feed('附近找不到追逐路線'); return false; }
+    var si = 1; while (si < pth.path.length - 2 && pth.cum[si] < 70) si++;
+    var tp = pth.path[si], nx = pth.path[si + 1], yaw = Math.atan2(nx.x - tp.x, nx.z - tp.z);
+    var v = spawnVeh('sports', tp.x, tp.z, yaw, 'sedan'); if (!v) return false;
+    v.driver = 'race'; v.hp = v.maxHp = 1600; v.rival = true;
+    v8Act(def, 'chase', { v: v, path: pth.path, i: si + 1, lock: 0, upd: updChase, limit: 150, left: 150, stuckT: 0,
+      cleanup: function () { removeVeh(v); } });
+    actBanner(def.title, '追上目標車：貼近 8 秒攔停，或直接撞毀', '#ff4040'); return true;
+  } };
+  function updChase(o, dt) {
+    if (v8CommonFail(o, dt)) return;
+    var v = o.v, a = o.pub, pp = pPos(), my = P().vehicle;
+    if (!v || v.dead || v.hp <= 0) { endAct(true, '目標車被撞毀', 1400); stats.chaseWins++; return; }
+    var ctl = v.control, tw = o.path[Math.min(o.i, o.path.length - 1)], dx = tw.x - v.pos.x, dz = tw.z - v.pos.z, dist = Math.sqrt(dx * dx + dz * dz);
+    if (dist < 10) { o.i++; if (o.i >= o.path.length) { endAct(false, '目標逃脫了'); return; } }
+    var diff = wrapA(Math.atan2(dx, dz) - v.yaw), want = 25 * (1 - 0.5 * Math.min(1, Math.abs(diff) / 1.2)), spd = v.speed || 0;
+    ctl.steer = Math.max(-1, Math.min(1, diff * 2)); ctl.throttle = spd < want ? 1 : 0; ctl.brake = spd > want + 4 ? 0.5 : 0; ctl.handbrake = false;
+    if (Math.abs(spd) < 1.5) { o.stuckT += dt; if (o.stuckT > 2.5) { o.stuckT = 0; var pw = o.path[Math.max(0, o.i - 1)]; v.pos.set(pw.x, 0, pw.z); v.yaw = Math.atan2(tw.x - pw.x, tw.z - pw.z); v.speed = 0; if (v.vel) { v.vel.x = 0; v.vel.z = 0; } } } else o.stuckT = 0;
+    var gap = Math.sqrt(d2(pp.x, pp.z, v.pos.x, v.pos.z));
+    if (my && gap < 16) o.lock += dt; else o.lock = Math.max(0, o.lock - dt * 0.5);
+    if (gap > 240) { endAct(false, '距離拉得太遠'); return; }
+    setBeam('act', v.pos, 0xff4040, 1); setActObj(v.pos.x, v.pos.z, '目標車');
+    a.text = my ? (gap < 16 ? '保持貼近！' : '追上目標車') : '請回到車上'; a.progress = '距離 ' + Math.round(gap) + ' m  鎖定 ' + Math.min(100, Math.round(o.lock / 8 * 100)) + '%';
+    if (o.lock >= 8) { endAct(true, '成功攔停目標', 1400); stats.chaseWins++; }
+  }
+
+  function v8StartActivity(id, def) {
+    var a = V8ACT[id];
+    if (!a || !a.start) { feed('這個活動尚未開放'); return false; }
+    return !!a.start(def);
+  }
+  // --- v8 per-frame + persistence
+  function v8Update(dt) { try { v8UpdateInner(dt); } catch (e) { if (!V8._err) { V8._err = 1; if (window.console) console.error('[story v8]', e); } } }
+  function v8UpdateInner(dt) {
+    var keys = (G.input && G.input.keys) || {}, g = !!keys.KeyG;
+    V8.gEdge = g && !V8.gPrev && !S().uiModal && !S().phoneOpen; V8.gPrev = g;
+    V8.repT -= dt; var r = rep();
+    if (V8.lastRep !== r) { V8.lastRep = r; }
+    // map waypoint: beam + blip, cleared on arrival
+    if (V8.wp) {
+      var pp = pPos();
+      if (d2(pp.x, pp.z, V8.wp.x, V8.wp.z) < 8 * 8) { feed('已抵達：' + V8.wp.name); V8.wp = null; setBeam('wp', null); }
+      else setBeam('wp', V8.wp, 0x4fa3ff, 0.8);
+    } else setBeam('wp', null);
+  }
+  function v8Save() { return { owned: V8.owned, inv: V8.inv, chips: V8.chips, rep: P().rep || 0 }; }
+  function v8Load(d) {
+    if (!d) return;
+    if (d.owned) for (var k in d.owned) if (d.owned[k] && d.owned[k].slice) V8.owned[k] = d.owned[k].slice();
+    if (d.inv) { V8.inv = {}; for (var j in d.inv) if (ITEMS[j] && d.inv[j] > 0) V8.inv[j] = d.inv[j] | 0; }
+    if (typeof d.chips === 'number') V8.chips = Math.max(0, d.chips | 0);
+    if (typeof d.rep === 'number') P().rep = Math.max(-100, Math.min(100, d.rep));
+  }
+  function v8Reset() { V8.owned = { lucia: [], jason: [] }; V8.inv = { drink: 2, snack: 2, medkit: 1 }; V8.chips = 1000; P().rep = 0; V8.wp = null; }
+  function v8Hook() {
+    if (!G.on) return;
+    G.on('waypointRequest', function (d) { d = d || {}; var q = d.pos || d; if (q && q.x != null) setWaypoint(q.x, q.z != null ? q.z : q.y, d.name || d.label); });
+    G.on('playerDied', function () { if (V8.flashOn) setFlash(false); });
+  }
+
   /* ------------------------------------------------------------------ module */
   var keyCPrev = false, worldCheckT = 0;
   function init() {
@@ -1595,6 +2044,7 @@
     hookEvents();
     load();
     v7Init();
+    v8Hook();
   }
   function update(dt) {
     var st = S();
@@ -1612,6 +2062,7 @@
     updateMission(dt);
     updateDialogue(dt);
     v7Update(dt);
+    v8Update(dt);
 
     // story contact marker
     var cm = contactMarker();
@@ -1630,7 +2081,7 @@
 
     // interact key
     var g = !!(G.input && G.input.keys && G.input.keys.KeyG);
-    if (g && !prevG && !st.phoneOpen && !st.paused) interact();
+    if (g && !prevG && !st.phoneOpen && !st.paused && !st.uiModal) interact();
     prevG = g;
     st.interactPrompt = computePrompt();
 
@@ -1652,7 +2103,12 @@
     activity: function () { return ACT; },
     isActive: function () { return !!run; },
     get shops() { return shops; }, get safehouses() { return houses; }, get stats() { return stats; }, get progress() { return story; },
-    get gang() { return gang; }
+    get gang() { return gang; },
+    v8: { items: ITEMS, itemOrder: ITEM_ORDER, storeStock: STORE_STOCK, invList: invList, invCount: invCount, addItem: addItem, buyItem: buyItem, useItem: useItem,
+      rep: rep, addRep: addRep, repTitle: repTitle, priceMul: priceMul, adj: adj, spend: spend,
+      ownedOutfits: ownedOutfits, outfitOwned: outfitOwned, buyOutfit: buyOutfit, wearOutfit: wearOutfit, refillAmmo: refillAmmo,
+      setWaypoint: setWaypoint, waypoint: function () { return V8.wp; }, flashOn: function () { return V8.flashOn; },
+      get chips() { return V8.chips; }, set chips(n) { V8.chips = Math.max(0, Math.round(n) | 0); } }
   };
   G.modules.story = { init: init, update: update };
 })();
