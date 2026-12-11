@@ -355,16 +355,25 @@
     var sp = spatial(e && e.pos, 0.6); if (!sp) return;
     lastHonk = now;
     var pm = 1 - Math.min(0.12, fin(sp.d, 0) / 1800); // lower pitch when far
-    var dur = 0.32 + Math.random() * 0.12;
-    [392 * pm, 494 * pm].forEach(function (f) {
-      var o = ctx.createOscillator(), g = ctx.createGain(), lp = ctx.createBiquadFilter();
-      o.type = 'sawtooth'; o.frequency.value = f;
-      lp.type = 'lowpass'; lp.frequency.value = 1800;
-      g.gain.setValueAtTime(0.0001, now);
-      g.gain.linearRampToValueAtTime(0.16, now + 0.012);
-      g.gain.setValueAtTime(0.16, now + dur);
-      g.gain.exponentialRampToValueAtTime(0.0001, now + dur + 0.04);
-      o.connect(lp); lp.connect(g); g.connect(sp.node); o.start(now); o.stop(now + dur + 0.08);
+    var ty = e && e.type, hv = ty && HORN[ty];
+    if (ty === 'icecream') { sfxJingle(sp.node, 5); return; }
+    if (ty === 'ambulance') { // two-tone wail burst
+      for (var w = 0; w < 4; w++) toneAt(sp.node, 'square', w % 2 ? 780 * pm : 620 * pm, now + w * 0.22, 0.2, 0.07, 0, 0.01);
+      return;
+    }
+    var dur = hv ? hv.d : 0.32 + Math.random() * 0.12, vol = hv ? hv.v : 0.16, wave = hv ? hv.w : 'sawtooth', lpf = hv ? hv.lp : 1800, nb = hv ? hv.n : 1;
+    (hv ? hv.f : [392, 494]).forEach(function (f0) {
+      for (var b = 0; b < nb; b++) {
+        var t0 = now + b * (dur + 0.07), f = f0 * pm;
+        var o = ctx.createOscillator(), g = ctx.createGain(), lp = ctx.createBiquadFilter();
+        o.type = wave; o.frequency.value = f;
+        lp.type = 'lowpass'; lp.frequency.value = lpf;
+        g.gain.setValueAtTime(0.0001, t0);
+        g.gain.linearRampToValueAtTime(vol, t0 + 0.012);
+        g.gain.setValueAtTime(vol, t0 + dur);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur + 0.04);
+        o.connect(lp); lp.connect(g); g.connect(sp.node); o.start(t0); o.stop(t0 + dur + 0.08);
+      }
     });
   }
   function sfxTick(on) {
@@ -790,7 +799,7 @@
     am.connect(vg);
     if (p) { vg.connect(p); p.connect(sfxBus); } else vg.connect(sfxBus);
     n.start(0, Math.random()); lfo.start(); o.start();
-    heli = { g: vg, p: p, lfo: lfo };
+    heli = { g: vg, p: p, lfo: lfo, f: f, o: o };
   }
   // v4: motorbike — buzzy high-revving two-stroke (saw+square, "ring-ding" AM at half the firing rate)
   function buildBike() {
@@ -889,11 +898,47 @@
     robDrone = { g: g, lp: lp };
   }
 
+  // v8.4: per-type engine voices for cars (m pitch mult, ms speed at redline, gears, r sub-osc ratio, f filter mult, g gain mult, w1/w2 waveforms)
+  var ENGP = {
+    _d: { m: 1, ms: 45, gears: 4, r: 0.5, f: 1, g: 1, w1: 'sawtooth', w2: 'square' },
+    taxi: { m: 0.92, ms: 42, gears: 4, r: 0.5, f: 0.85, g: 1.05, w1: 'sawtooth', w2: 'square' },
+    bus: { m: 0.6, ms: 30, gears: 3, r: 0.5, f: 0.55, g: 1.4, w1: 'sawtooth', w2: 'square' },
+    pickup: { m: 0.82, ms: 42, gears: 4, r: 0.5, f: 0.8, g: 1.15, w1: 'sawtooth', w2: 'square' },
+    limo: { m: 0.78, ms: 40, gears: 4, r: 0.5, f: 0.65, g: 0.8, w1: 'triangle', w2: 'square' },
+    ambulance: { m: 0.85, ms: 42, gears: 4, r: 0.5, f: 0.8, g: 1.1, w1: 'sawtooth', w2: 'square' },
+    supercar: { m: 1.5, ms: 68, gears: 6, r: 1.5, f: 1.7, g: 1.2, w1: 'sawtooth', w2: 'sawtooth' },
+    monster: { m: 0.5, ms: 36, gears: 3, r: 0.5, f: 0.5, g: 1.55, w1: 'sawtooth', w2: 'square' },
+    icecream: { m: 0.95, ms: 36, gears: 3, r: 0.5, f: 0.7, g: 0.95, w1: 'triangle', w2: 'square' },
+    muscle: { m: 0.8, ms: 50, gears: 4, r: 0.5, f: 0.8, g: 1.2, w1: 'sawtooth', w2: 'square' }
+  };
+  // v8.4: horn voices (Vehicle emits honk {pos, type}); f chord, w wave, d seconds, v volume, n number of beeps
+  var HORN = {
+    bus: { f: [196, 247], w: 'sawtooth', d: 0.7, v: 0.2, lp: 1200, n: 1 },
+    supercar: { f: [523, 659], w: 'square', d: 0.22, v: 0.1, lp: 3000, n: 1 },
+    limo: { f: [330, 415], w: 'triangle', d: 0.5, v: 0.2, lp: 1600, n: 1 },
+    taxi: { f: [440, 554], w: 'sawtooth', d: 0.14, v: 0.14, lp: 1800, n: 2 },
+    pickup: { f: [349, 440], w: 'sawtooth', d: 0.4, v: 0.17, lp: 1600, n: 1 },
+    monster: { f: [147, 185, 220], w: 'sawtooth', d: 0.8, v: 0.17, lp: 1500, n: 1 },
+    atv: { f: [466, 587], w: 'square', d: 0.15, v: 0.09, lp: 2500, n: 2 },
+    jetski: { f: [587, 740], w: 'square', d: 0.16, v: 0.09, lp: 2600, n: 1 }
+  };
+  var JINGLE = [72, 76, 79, 79, 76, 72, 74, 76, 74, 71, 67, 69, 71, 72, 76, 79, 81, 79, 76, 72, 74, 76, 74, 72, 72];
+  var jingleI = 0, jingleT = 0;
+  function sfxJingle(sp, n) {
+    var t = ctx.currentTime;
+    for (var i = 0; i < n; i++) {
+      var note = JINGLE[(jingleI++) % JINGLE.length];
+      toneAt(sp, 'triangle', mtof(note), t + i * 0.2, 0.24, 0.07, 0, 0.004);
+      toneAt(sp, 'sine', mtof(note + 12), t + i * 0.2, 0.18, 0.025, 0, 0.004);
+    }
+  }
   function vKind(v) {
     if (!v) return 'none';
     var ty = String(v.type || '').toLowerCase();
     try { if (Game.vehicle && typeof Game.vehicle.isBoat === 'function' && Game.vehicle.isBoat(v.type)) return 'boat'; } catch (e) {}
     if (v.isBoat || ty.indexOf('boat') >= 0 || ty.indexOf('jetski') >= 0 || ty.indexOf('dinghy') >= 0 || ty.indexOf('speeder') >= 0) return 'boat';
+    if (ty === 'helicopter' || (v.spec && v.spec.heli)) return 'heli';
+    if (ty === 'atv') return 'bike';
     try { if (Game.vehicle && typeof Game.vehicle.isBike === 'function' && Game.vehicle.isBike(v.type)) return 'bike'; } catch (e) {}
     if (v.isBike || /bike|moto|scooter|chopper/.test(ty)) return 'bike';
     if (ty.indexOf('convert') >= 0 || ty.indexOf('cabrio') >= 0 || v.convertible || v.openTop) return 'convertible';
@@ -1012,38 +1057,46 @@
     var pm = 1 - 0.18 * slowAmt; // slow-motion pitch-down
     var thr = (v && v.control) ? Math.abs(fin(v.control.throttle, 0)) : 0;
     if (v && (vk === 'car' || vk === 'convertible')) {
-      var maxS = 45;
+      var ep = ENGP[v.type] || ENGP._d;
+      if (eng.prof !== ep) { eng.prof = ep; try { eng.o1.type = ep.w1; eng.o2.type = ep.w2; } catch (e) {} }
+      var maxS = ep.ms;
       var r = Math.min(1.3, spd / maxS);
-      var gearPos = r * 4, gear = Math.floor(gearPos), frac = gearPos - gear;
+      var gearPos = r * ep.gears, gear = Math.floor(gearPos), frac = gearPos - gear;
       var rpm = Math.min(1, 0.25 + frac * 0.75);
       if (r < 0.05) rpm = 0.15 + 0.15 * thr;
-      var base = (38 + rpm * 70 + gear * 4) * pm;
+      var base = (38 + rpm * 70 + gear * 4) * pm * ep.m;
       sT(eng.o1.frequency, base, t, 0.06);
-      sT(eng.o2.frequency, base * 0.5, t, 0.06);
-      sT(eng.f.frequency, 300 + rpm * 900, t, 0.08);
-      sT(eng.g.gain, (0.10 + 0.08 * thr + 0.05 * r) * (vk === 'convertible' ? 1.15 : 1), t, 0.1);
+      sT(eng.o2.frequency, base * ep.r, t, 0.06);
+      sT(eng.f.frequency, (300 + rpm * 900) * ep.f, t, 0.08);
+      sT(eng.g.gain, (0.10 + 0.08 * thr + 0.05 * r) * (vk === 'convertible' ? 1.15 : 1) * ep.g, t, 0.1);
+      if (v.type === 'icecream' && v.driver === 'player' && !st.paused) { // music-box jingle while driving
+        jingleT -= dt;
+        if (jingleT <= 0) { jingleT = 7; var jsp = spatial(null, 0.5); if (jsp) sfxJingle(jsp.node, 12); }
+      } else jingleT = Math.min(jingleT, 0.5);
     } else sT(eng.g.gain, 0, t, 0.1);
     if (bike) {
       if (v && vk === 'bike') {
         var rb = Math.min(1.3, spd / 50), gp = rb * 6, gb = Math.floor(gp), fb = gp - gb;
         var rpmB = Math.min(1, 0.2 + fb * 0.8);
         if (rb < 0.04) rpmB = 0.12 + 0.3 * thr;
-        var bb = (70 + rpmB * 190 + gb * 6) * pm;
+        var atvM = v.type === 'atv' ? 0.62 : 1;
+        var bb = (70 + rpmB * 190 + gb * 6) * pm * atvM;
         sT(bike.o1.frequency, bb, t, 0.04);
         sT(bike.o2.frequency, bb * 2.01, t, 0.04);
         sT(bike.lfo.frequency, bb * 0.5, t, 0.04);
-        sT(bike.bp.frequency, 700 + rpmB * 1800, t, 0.06);
-        sT(bike.g.gain, 0.08 + 0.09 * thr + 0.04 * rb, t, 0.08);
+        sT(bike.bp.frequency, (700 + rpmB * 1800) * (v.type === 'atv' ? 0.7 : 1), t, 0.06);
+        sT(bike.g.gain, (0.08 + 0.09 * thr + 0.04 * rb) * (v.type === 'atv' ? 1.2 : 1), t, 0.08);
       } else sT(bike.g.gain, 0, t, 0.1);
     }
     if (boat) {
       if (v && vk === 'boat') {
         var rbo = Math.min(1.2, spd / 30);
-        var bo = (48 + rbo * 60 + thr * 18) * pm;
+        var jk = v.type === 'jetski' ? 1 : 0;
+        var bo = (48 + rbo * 60 + thr * 18) * pm * (jk ? 1.7 : 1);
         sT(boat.o1.frequency, bo, t, 0.12);
         sT(boat.o2.frequency, bo * 2, t, 0.12);
-        sT(boat.lfo.frequency, 9 + rbo * 22 + thr * 6, t, 0.12);
-        sT(boat.lp.frequency, 350 + rbo * 900 + thr * 300, t, 0.12);
+        sT(boat.lfo.frequency, (9 + rbo * 22 + thr * 6) * (jk ? 1.8 : 1), t, 0.12);
+        sT(boat.lp.frequency, (350 + rbo * 900 + thr * 300) * (jk ? 2 : 1), t, 0.12);
         sT(boat.g.gain, 0.09 + 0.08 * thr + 0.05 * rbo, t, 0.15);
         sT(boat.wl.frequency, 500 + rbo * 2500, t, 0.2);
         sT(boat.wg.gain, 0.04 + 0.3 * rbo, t, 0.2);
@@ -1084,7 +1137,7 @@
 
     // ---- player tire squeal
     var sq = 0;
-    if (v && vk !== 'boat') {
+    if (v && vk !== 'boat' && vk !== 'heli') {
       var c = v.control || {};
       var hb = (Game.input && Game.input.keys && Game.input.keys['Space'] && v.driver === 'player') ? 1 : 0;
       var turn = Math.abs(fin(c.steer, 0)) * Math.min(1, spd / 25);
@@ -1103,7 +1156,7 @@
       if (!ov || ov === v || ov.dead || !ov.pos) continue;
       var os = Math.abs(fin(ov.speed, 0));
       if (os < 6) continue;
-      if (vKind(ov) === 'boat') continue;
+      var ovk = vKind(ov); if (ovk === 'boat' || ovk === 'heli') continue;
       var oc = ov.control || {};
       var amt = Math.max(Math.abs(fin(oc.steer, 0)) * Math.min(1, os / 25) - 0.5, fin(oc.brake, 0) * 0.7 * Math.min(1, os / 20) - 0.15, 0);
       if (amt <= 0) continue;
@@ -1158,13 +1211,22 @@
       }
       if (hp) { place(hp); hv = 0.55 / (1 + hb2 / 50); hpan = _pan; if (hb2 > 400) hv = 0; }
     }
+    // v8.4: player-flown helicopter: rotor beat / pitch follow Vehicle's rotorSpeed (0..1) and lift demand
+    var hrs = (v && vk === 'heli') ? Math.max(0, Math.min(1.2, fin(v.rotorSpeed, 1))) : -1;
+    if (hrs >= 0) {
+      hv = Math.max(hv, 0.75 * Math.min(1, hrs * 1.3)); hpan = 0;
+      var lift = Math.abs(fin(v.climb, 0)) / 12;
+      sT(heli.lfo.frequency, 4 + hrs * 9 + lift * 2.5, t, 0.1);
+      sT(heli.o.frequency, 28 + hrs * 36 + lift * 8, t, 0.1);
+      sT(heli.f.frequency, 220 + hrs * 240 + lift * 120, t, 0.1);
+    } else { sT(heli.lfo.frequency, 11, t, 0.3); sT(heli.o.frequency, 62, t, 0.3); sT(heli.f.frequency, 320, t, 0.3); }
     sT(heli.g.gain, hv * (v ? 0.6 : 1), t, 0.2);
     if (heli.p) sT(heli.p.pan, hpan, t, 0.1);
 
     // ---- ambient / weather / wind
     var tod = st.timeOfDay != null ? st.timeOfDay : 0.4;
     var day = Math.max(0.3, Math.sin(tod * Math.PI * 2 - Math.PI / 2) * 0.5 + 0.6);
-    var open = (vk === 'convertible' || vk === 'bike' || vk === 'boat');
+    var open = (vk === 'convertible' || vk === 'bike' || vk === 'boat' || vk === 'heli');
     var cityMix = 0.25 + 0.75 * Math.min(1, zw.city + 0.55 * zw.suburb + 0.4 * zw.industrial);
     sT(amb.g.gain, (v ? (open ? 0.26 : 0.15) : 0.35) * day * cityMix, t, 0.5);
     sT(amb.g2.gain, (v ? (open ? 0.035 : 0.02) : 0.05) * day * cityMix, t, 0.5);

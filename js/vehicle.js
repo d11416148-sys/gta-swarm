@@ -4,6 +4,7 @@
    trims, visible interiors, lathe tyres + alloy rims, one shared point-sprite system for all lamp glows, distance LOD
    (hood + wheels folded into body/trim draw ranges far away) to keep draw calls low.
    (v3:) extruded side-profile car bodies (bevelled), tinted glass cabin, turn signals; arcade physics, damage deformation, pooled fx.
+   (v8.4:) +taxi bus pickup limo ambulance supercar monster atv jetski icecream (+ optional player helicopter) sharing the same template machinery.
    Registers Game.vehicle + Game.modules.vehicle. API of v1 preserved (spawn/tryEnter/exit/damage/explode/types/specs) + isBoat/isBike. */
 (function () {
   'use strict';
@@ -29,7 +30,19 @@
     van:    { L: 5.2, W: 2.0,  bh: 1.0,  ch: 0.75, clear: 0.4,  wr: 0.4,  cabZ: -0.6,  cabL: 3.8, maxSpeed: 32, accel: 10, hp: 360, grip: 6.5, mass: 1.8, steer: 0.48 },
     convertible: { L: 4.45, W: 1.92, bh: 0.55, ch: 0, clear: 0.3, wr: 0.35, cabZ: -0.3, cabL: 2.0, maxSpeed: 48, accel: 19, hp: 220, grip: 8.8, mass: 1.0, steer: 0.58 },
     motorbike: { L: 2.15, W: 0.8, bh: 0.5, ch: 0, clear: 0.3, wr: 0.32, cabZ: 0, cabL: 0, maxSpeed: 56, accel: 24, hp: 120, grip: 9.5, mass: 0.35, steer: 0.75, bike: true },
-    boat:   { L: 6.2, W: 2.4,  bh: 0.8,  ch: 0.5,  clear: 0,    wr: 0.3,  cabZ: 0,     cabL: 0,   maxSpeed: 40, accel: 12, hp: 320, grip: 1.6, mass: 1.6, steer: 1.0, boat: true }
+    boat:   { L: 6.2, W: 2.4,  bh: 0.8,  ch: 0.5,  clear: 0,    wr: 0.3,  cabZ: 0,     cabL: 0,   maxSpeed: 40, accel: 12, hp: 320, grip: 1.6, mass: 1.6, steer: 1.0, boat: true },
+    // ---- v8.4 new types (colors = per-type paint palette; kind = engine / role hint for Audio and other modules)
+    taxi:      { L: 4.5, W: 1.92, bh: 0.7,  ch: 0.55, clear: 0.35, wr: 0.36, cabZ: -0.1, cabL: 2.2, maxSpeed: 40, accel: 15, hp: 270, grip: 8.2, mass: 1.05, steer: 0.56, colors: [0xf4c20d, 0xf1c40f, 0xf7b500], kind: 'taxi' },
+    bus:       { L: 9.6, W: 2.5,  bh: 1.1,  ch: 1.5,  clear: 0.5,  wr: 0.55, cabZ: 0,    cabL: 8,   maxSpeed: 26, accel: 6,  hp: 900, grip: 5,   mass: 4.0,  steer: 0.36, colors: [0x2980b9, 0xc0392b, 0xecf0f1, 0x27ae60, 0xe67e22], kind: 'bus' },
+    pickup:    { L: 5.4, W: 2.0,  bh: 0.75, ch: 0.8,  clear: 0.42, wr: 0.42, cabZ: 0.7,  cabL: 2,   maxSpeed: 37, accel: 13, hp: 420, grip: 6.8, mass: 1.5,  steer: 0.5,  colors: [0x2c3e50, 0xc0392b, 0xe67e22, 0x7f8c8d, 0x27ae60, 0xecf0f1, 0x1b5e8a], kind: 'pickup' },
+    limo:      { L: 7.0, W: 2.0,  bh: 0.7,  ch: 0.5,  clear: 0.33, wr: 0.36, cabZ: -0.6, cabL: 4.7, maxSpeed: 36, accel: 11, hp: 300, grip: 7,   mass: 1.6,  steer: 0.42, colors: [0x111418, 0x111418, 0xf4f4f4, 0x34495e, 0x4a1f2b], kind: 'limo' },
+    ambulance: { L: 5.6, W: 2.1,  bh: 1.0,  ch: 0.9,  clear: 0.42, wr: 0.4,  cabZ: -0.9, cabL: 4.2, maxSpeed: 40, accel: 14, hp: 480, grip: 6.8, mass: 2.0,  steer: 0.48, colors: [0xf4f4f4, 0xf4f4f4, 0xfaf3d8], kind: 'ambulance' },
+    supercar:  { L: 4.5, W: 2.02, bh: 0.4,  ch: 0.37, clear: 0.22, wr: 0.34, cabZ: -0.3, cabL: 1.9, maxSpeed: 66, accel: 30, hp: 220, grip: 11,  mass: 0.85, steer: 0.62, colors: [0xe8420d, 0xf1c40f, 0x0a84ff, 0x9b59b6, 0x2ecc71, 0xf4f4f4, 0x111418, 0xd62d52], kind: 'supercar' },
+    monster:   { L: 5.4, W: 3.0,  bh: 0.95, ch: 0.95, clear: 1.05, wr: 0.95, cabZ: 0.4,  cabL: 2.5, maxSpeed: 30, accel: 14, hp: 950, grip: 6,   mass: 4.5,  steer: 0.5,  colors: [0x27ae60, 0xc0392b, 0x2980b9, 0xf39c12, 0x8e44ad, 0x111418], kind: 'monster' },
+    atv:       { L: 2.3, W: 1.3,  bh: 0.5,  ch: 0,    clear: 0.32, wr: 0.38, cabZ: 0,    cabL: 0,   maxSpeed: 34, accel: 17, hp: 140, grip: 8,   mass: 0.6,  steer: 0.75, atv: true, colors: [0xc0392b, 0xf1c40f, 0x27ae60, 0x2980b9, 0xe67e22, 0x4b5320], kind: 'atv' },
+    jetski:    { L: 3.0, W: 1.25, bh: 0.6,  ch: 0,    clear: 0,    wr: 0.3,  cabZ: 0,    cabL: 0,   maxSpeed: 48, accel: 22, hp: 150, grip: 2.4, mass: 0.5,  steer: 1.5,  boat: true, jetski: true, colors: [0xe84393, 0x1abc9c, 0xf1c40f, 0x2980b9, 0xe74c3c, 0xf39c12], kind: 'jetski' },
+    helicopter: { L: 9.0, W: 2.3, bh: 1.2, ch: 0, clear: 0.15, wr: 0.3, cabZ: 0, cabL: 3, maxSpeed: 52, accel: 14, hp: 450, grip: 4, mass: 2.2, steer: 1.4, heli: true, colors: [0xf4f4f4, 0xc0392b, 0x2980b9, 0xf1c40f, 0x111418, 0x27ae60], kind: 'heli' },
+    icecream:  { L: 5.0, W: 2.0,  bh: 1.0,  ch: 0.75, clear: 0.4,  wr: 0.4,  cabZ: -0.6, cabL: 3.6, maxSpeed: 30, accel: 10, hp: 340, grip: 6.5, mass: 1.7,  steer: 0.48, colors: [0xf7a8c4, 0xfdfdfd, 0x7fe0d0, 0xf9e79f, 0xa8d8f0], kind: 'icecream' }
   };
   var COLORS = [0xc0392b, 0x2980b9, 0x27ae60, 0xf1c40f, 0xe67e22, 0x8e44ad, 0x1abc9c, 0xecf0f1, 0x2c3e50, 0x7f8c8d, 0xe84393, 0x16a085, 0x34495e, 0x111418, 0x9b1c1c];
   var PASTEL = [0xf7a8c4, 0x7fe0d0, 0xa8d8f0, 0xf9e79f, 0xd7b8f3, 0xfdfdfd, 0xffb38a, 0xff7eb6, 0x5fd3e8];
@@ -83,6 +96,45 @@
     }
   };
   PROF.sports.intCol = [0.32, 0.05, 0.05];
+  // ---- v8.4 profiles. Extra flags: fourDoor, sign (taxi roof light), checker, lightbar (red/blue roof lamps), band [yLo,yHi,tone] side livery,
+  // bed [z0,z1,floorY] open load bed, axles [zFront,zRear], dualRear, tw tyre width, noRear (no rear bench), aero, exX/exR exhaust, wingY, seats (bus rows)
+  PROF.taxi = Object.assign({}, PROF.sedan, { sign: true, checker: true, fourDoor: true });
+  PROF.limo = {
+    body: [[-3.5, .50, .88, .92], [-3.35, .40, 1.0, .98], [-2.9, .36, 1.05, 1], [1.6, .36, 1.05, 1], [2.8, .38, .98, .99], [3.5, .46, .80, .93]],
+    cab: [[-2.9, 1.0, 1.05, .88, .80], [-2.35, 1.0, 1.52, .88, .76], [0.95, 1.0, 1.52, .88, .76], [1.85, 1.0, 1.04, .88, .80]],
+    hood: [1.85, 3.5], by: .47, bhh: .22, hy: .68, ty: .74, fourDoor: true, extraSeams: [-1.2, -2.1], longSeats: [-1.9, -0.9, 0.0], chrome: true, bar: true
+  };
+  PROF.pickup = {
+    body: [[-2.7, .50, 1.0, .93], [-2.6, .45, 1.06, .98], [-2.5, .45, 1.06, 1], [-2.4, .45, .80, 1], [-0.45, .45, .80, 1], [-0.35, .45, 1.12, 1], [1.7, .45, 1.14, 1], [2.2, .46, 1.04, .99], [2.7, .50, .92, .93]],
+    cab: [[-0.4, 1.12, 1.18, .88, .82], [0.1, 1.12, 1.95, .88, .76], [1.0, 1.12, 1.95, .88, .76], [1.7, 1.12, 1.16, .88, .82]],
+    hood: [1.7, 2.7], by: .55, bhh: .26, hy: .82, ty: .9, bed: [-2.42, -0.43, 0.8], noRear: true, rollbar: true, cladding: true, spokes: 6, exX: 0.62
+  };
+  PROF.ambulance = {
+    body: [[-2.8, .50, 1.3, .94], [-2.65, .45, 1.45, .99], [-2.2, .40, 1.45, 1], [1.4, .40, 1.45, 1], [2.2, .42, 1.05, .99], [2.8, .50, .90, .93]],
+    cab: [[-2.7, 1.38, 2.35, .92, .88], [-2.55, 1.38, 2.45, .92, .88], [0.75, 1.38, 2.45, .92, .88], [1.55, 1.38, 1.55, .92, .86]],
+    hood: [1.55, 2.8], by: .56, bhh: .26, hy: .82, ty: .98, glassMinZ: 0.1, noC: true, cabF: .92, lightbar: true, lbZ: 0.35, amb: true, band: [0.8, 1.02, 9]
+  };
+  PROF.icecream = {
+    body: [[-2.5, .50, 1.3, .94], [-2.35, .45, 1.45, .99], [-1.9, .40, 1.45, 1], [1.1, .40, 1.45, 1], [1.8, .42, 1.05, .99], [2.5, .50, .90, .93]],
+    cab: [[-2.4, 1.38, 2.35, .92, .88], [-2.25, 1.38, 2.35, .92, .88], [0.5, 1.38, 2.35, .92, .88], [1.2, 1.38, 1.5, .92, .86]],
+    hood: [1.2, 2.5], by: .56, bhh: .26, hy: .82, ty: .98, glassMinZ: 0.0, noC: true, cabF: .92, cone: true, band: [0.78, 1.05, 2], sweet: true
+  };
+  PROF.supercar = {
+    body: [[-2.25, .34, .60, .93], [-2.05, .26, .68, .99], [-1.0, .24, .70, 1], [0.5, .24, .68, 1], [1.4, .24, .52, .99], [2.25, .30, .38, .90]],
+    cab: [[-1.3, .68, .74, .88, .80], [-0.55, .68, 1.06, .86, .66], [0.15, .68, 1.06, .86, .66], [0.95, .68, .70, .88, .80]],
+    hood: [0.95, 2.25], by: .30, bhh: .13, hy: .42, ty: .54, stripes: true, stripeY: .5, wing: true, wingY: .74, spokes: 5, noRear: true, aero: true, exX: 0.2, bar: true, intCol: [0.55, 0.08, 0.06]
+  };
+  PROF.monster = {
+    body: [[-2.7, 1.05, 1.85, .93], [-2.5, 1.0, 1.95, .98], [-0.3, 1.0, 1.95, 1], [1.6, 1.0, 1.95, 1], [2.2, 1.0, 1.8, .99], [2.7, 1.05, 1.65, .93]],
+    cab: [[-0.9, 1.95, 2.0, .88, .82], [-0.4, 1.95, 2.9, .88, .76], [0.8, 1.95, 2.9, .88, .76], [1.6, 1.95, 2.0, .88, .82]],
+    hood: [1.6, 2.7], by: .85, bhh: .3, hy: 1.5, ty: 1.5, band: [1.0, 1.28, 10], tw: 0.78, spokes: 8, noRear: true, noB: true, scoop: true, scoopZ: 0.6, bigBumper: true, monster: true, stacks2: true, rails: true
+  };
+  PROF.bus = {
+    body: [[-4.8, .55, 1.5, .95], [-4.65, .50, 1.6, .99], [-4.2, .45, 1.6, 1], [4.0, .45, 1.6, 1], [4.55, .48, 1.5, .99], [4.8, .52, 1.3, .95]],
+    cab: [[-4.7, 1.6, 2.95, .96, .92], [-4.55, 1.6, 3.1, .96, .92], [4.1, 1.6, 3.1, .96, .92], [4.65, 1.6, 2.9, .96, .92]],
+    hood: [4.0, 4.8], by: .62, bhh: .32, hy: 1.0, ty: 1.1, band: [0.95, 1.2, 2], noC: true, noB: true, cabF: .97, axles: [3.35, -2.7], dualRear: true, tw: 0.36, pillars: [-3.4, -2.0, -0.6, 0.8, 2.2, 3.5], seats: [-3.6, -2.6, -1.6, -0.6, 0.4, 1.4, 2.4], busSign: true, roofUnits: [[-2.2, 1.6, 1.0], [0.4, 1.0, 1.0]], bigBumper: true
+  };
+  PROF.sedan.fourDoor = true; PROF.police.fourDoor = true; PROF.suv.fourDoor = true; PROF.truck.noRear = true; PROF.sports.noRear = true;
 
   // ---------- shared textures / materials ----------
   function makeCanvas(w, h) { return (typeof document !== 'undefined') ? Object.assign(document.createElement('canvas'), { width: w, height: h }) : null; }
@@ -368,16 +420,284 @@
     T.lamps = lm;
   }
 
+  // ---------- v8.4 helpers: extra detail for the new car profiles, ATV and jet-ski templates ----------
+  var RED = [0.82, 0.08, 0.08], AMBER = [1, 0.8, 0.25], WHITE = [0.93, 0.93, 0.94], BLACKC = [0.04, 0.04, 0.05];
+  function ellP(rx, ry, rz, x, y, z, extra) {
+    var low = isLow(), g = new THREE.SphereGeometry(1, low ? 8 : 14, low ? 6 : 10); g.scale(rx, ry, rz);
+    var p = { g: g, m: mat4(x, y, z) }; if (extra) for (var k in extra) p[k] = extra[k];
+    return p;
+  }
+  function addExtras(P, type, s, trimP, bodyP, lampP, X) {
+    var hw = X.hw, W = X.W, L = X.L, belt = X.belt, roofY = X.roofY, cabZc = X.cabZc, sg, i, z;
+    if (P.sign) trimP.push(boxPart(0.5, 0.05, 0.2, 0, roofY + 0.025, cabZc, { col: DARK }));
+    if (P.checker) for (sg = -1; sg <= 1; sg += 2) for (i = 0; i < 10; i++) for (var r = 0; r < 2; r++)
+      trimP.push(boxPart(0.02, 0.07, 0.25, sg * (hw + 0.007), 0.66 + r * 0.07, -1.1 + i * 0.25, { col: ((i + r) & 1) ? BLACKC : WHITE }));
+    if (P.chrome) for (sg = -1; sg <= 1; sg += 2) trimP.push(boxPart(0.025, 0.03, L * 0.78, sg * (hw + 0.01), 0.58, 0, { col: CHROME }));
+    if (P.longSeats) for (i = 0; i < P.longSeats.length; i++) for (sg = -1; sg <= 1; sg += 2) {
+      trimP.push(boxPart(0.3, 0.13, 0.85, sg * hw * 0.68, belt - 0.2, P.longSeats[i], { col: [0.7, 0.65, 0.55] }));
+      trimP.push(boxPart(0.1, 0.34, 0.85, sg * hw * 0.84, belt - 0.0, P.longSeats[i], { col: [0.7, 0.65, 0.55] }));
+    }
+    if (P.bed) {
+      var b0 = P.bed[0], b1 = P.bed[1], bl = b1 - b0, bc = (b0 + b1) / 2, fy = P.bed[2];
+      for (sg = -1; sg <= 1; sg += 2) {
+        bodyP.push(boxPart(0.08, 0.34, bl + 0.1, sg * (hw - 0.05), fy + 0.17, bc));
+        trimP.push(boxPart(0.1, 0.025, bl + 0.12, sg * (hw - 0.05), fy + 0.35, bc, { col: CHROME }));
+      }
+      trimP.push(boxPart(W * 0.92, 0.025, 0.1, 0, fy + 0.33, b0 - 0.07, { col: CHROME }));
+      for (i = 0; i < 6; i++) trimP.push(boxPart(W * 0.8, 0.012, 0.07, 0, fy + 0.012, b0 + 0.2 + i * (bl - 0.4) / 5, { col: DARK }));
+      trimP.push(boxPart(0.3, 0.05, 0.03, 0, fy + 0.2, b0 - 0.1, { col: CHROME }));
+      if (P.rollbar) {
+        for (sg = -1; sg <= 1; sg += 2) trimP.push(beamPart(sg * hw * 0.72, fy, b1 - 0.1, sg * hw * 0.72, fy + 0.75, b1 - 0.1, 0.05, { col: DARK }));
+        trimP.push(beamPart(hw * 0.72, fy + 0.75, b1 - 0.1, -hw * 0.72, fy + 0.75, b1 - 0.1, 0.05, { col: DARK }));
+        for (i = -1; i <= 1; i += 2) trimP.push(boxPart(0.14, 0.1, 0.1, i * 0.4, fy + 0.82, b1 - 0.1, { col: [1, 0.95, 0.7] }));
+      }
+    }
+    if (P.amb) {
+      for (sg = -1; sg <= 1; sg += 2) {
+        var xs = sg * (X.cabW / 2 + 0.012);
+        trimP.push(boxPart(0.03, 0.2, 2.6, xs, 1.62, -1.35, { col: RED }));
+        trimP.push(boxPart(0.03, 0.74, 0.22, xs, 2.0, -1.45, { col: RED }));
+        trimP.push(boxPart(0.03, 0.22, 0.74, xs, 2.0, -1.45, { col: RED }));
+      }
+      trimP.push(boxPart(0.03, 0.74, 0.22, 0, 1.95, -L / 2 - 0.02, { col: RED }));
+      trimP.push(boxPart(0.74, 0.22, 0.03, 0, 1.95, -L / 2 - 0.02, { col: RED }));
+      trimP.push(boxPart(0.02, 1.0, 0.02, 0, 1.85, -L / 2 - 0.02, { col: DARK }));
+      trimP.push(boxPart(1.0, 0.07, 0.3, 0, roofY + 0.04, 0.35, { col: DARK }));
+    }
+    if (P.cone) {
+      var low = isLow();
+      var cg = new THREE.ConeGeometry(0.42, 1.0, low ? 8 : 12); cg.rotateX(PI);
+      trimP.push({ g: cg, m: mat4(0, roofY + 0.55, -0.3), col: [0.85, 0.62, 0.3] });
+      trimP.push(ellP(0.5, 0.42, 0.5, 0, roofY + 1.2, -0.3, { col: [1, 0.68, 0.8] }));
+      trimP.push(ellP(0.36, 0.3, 0.36, 0, roofY + 1.55, -0.3, { col: [0.98, 0.95, 0.85] }));
+      trimP.push(ellP(0.1, 0.1, 0.1, 0, roofY + 1.82, -0.3, { col: [0.8, 0.05, 0.1] }));
+      for (i = 0; i < 6; i++) trimP.push(boxPart(0.04, 0.8, 0.04, 0, roofY + 0.55, -0.3, { col: [0.7, 0.5, 0.25], m: mat4(0, roofY + 0.55, -0.3, 0, i * PI / 6, 0) }));
+      // serving window on the kerb side with a striped awning
+      trimP.push(boxPart(0.03, 0.62, 1.3, -(hw + 0.012), 1.78, -0.7, { col: [0.1, 0.13, 0.17] }));
+      for (i = 0; i < 6; i++) trimP.push(boxPart(0.35, 0.05, 0.22, -(hw + 0.17), 2.15 - i * 0.015, -1.25 + i * 0.22, { col: (i & 1) ? WHITE : [0.9, 0.3, 0.45] }));
+      trimP.push(boxPart(0.06, 0.04, 1.4, -(hw + 0.03), 1.45, -0.7, { col: CHROME }));
+    }
+    if (P.aero) {
+      trimP.push(boxPart(W * 0.92, 0.035, 0.36, 0, 0.17, L / 2 + 0.05, { col: DARK }));
+      for (sg = -1; sg <= 1; sg += 2) {
+        trimP.push(boxPart(0.04, 0.17, 0.62, sg * (hw + 0.005), 0.46, -0.25, { col: DARK }));
+        trimP.push(boxPart(0.04, 0.08, 0.5, sg * (hw + 0.005), 0.56, 1.1, { col: DARK }));
+        trimP.push(boxPart(0.04, 0.2, 0.05, sg * (hw * 0.55), 0.62, -L / 2 + 0.06, { col: DARK }));
+      }
+      trimP.push(boxPart(W * 0.7, 0.07, 0.32, 0, 0.22, -L / 2 + 0.04, { col: DARK }));
+      trimP.push(boxPart(0.5, 0.012, 0.22, 0, 0.7, 1.45, { col: DARK }));
+    }
+    if (P.monster) {
+      var wzM = L * 0.31;
+      for (i = -1; i <= 1; i += 2) {
+        z = i * wzM;
+        trimP.push(boxPart(W - 0.55, 0.22, 0.24, 0, s.wr, z, { col: GREY }));
+        for (sg = -1; sg <= 1; sg += 2) {
+          trimP.push(beamPart(sg * 0.8, s.wr, z, sg * 0.8, 1.62, z, 0.13, { col: [0.9, 0.7, 0.1] }));
+          trimP.push(beamPart(sg * 0.55, s.wr, z, sg * 0.55, 1.45, z - i * 0.2, 0.08, { col: CHROME }));
+        }
+      }
+      for (sg = -1; sg <= 1; sg += 2) trimP.push(boxPart(0.13, 1.2, 0.13, sg * (hw * 0.62), 2.7, -0.95, { col: CHROME }));
+      trimP.push(boxPart(W * 0.9, 0.3, 0.22, 0, 1.18, L / 2 + 0.18, { col: CHROME }));
+      trimP.push(boxPart(W * 0.9, 0.08, 0.26, 0, 1.4, L / 2 + 0.17, { col: DARK }));
+      trimP.push(boxPart(1.5, 0.18, 0.22, 0, roofY + 0.1, 0.5, { col: DARK }));
+      for (i = -1; i <= 1; i += 2) { trimP.push(boxPart(0.3, 0.16, 0.1, i * 0.5, roofY + 0.1, 0.62, { col: [1, 0.95, 0.7] })); trimP.push(boxPart(0.3, 0.16, 0.1, i * 0.1, roofY + 0.1, 0.62, { col: [1, 0.95, 0.7] })); }
+    }
+    if (P.busSign) lampP.push(boxPart(1.5, 0.2, 0.05, 0, roofY - 0.28, X.f0[0] + 0.04, { name: 'sign' }));
+    if (P.pillars) for (i = 0; i < P.pillars.length; i++) for (sg = -1; sg <= 1; sg += 2)
+      bodyP.push(boxPart(0.07, roofY - belt - 0.05, 0.1, sg * (X.cabW / 2 + 0.012), (belt + roofY) / 2, P.pillars[i]));
+    if (P.seats) {
+      for (i = 0; i < P.seats.length; i++) for (sg = -1; sg <= 1; sg += 2) {
+        trimP.push(boxPart(0.8, 0.12, 0.45, sg * 0.62, belt + 0.28, P.seats[i], { col: [0.12, 0.25, 0.5] }));
+        trimP.push(boxPart(0.8, 0.5, 0.1, sg * 0.62, belt + 0.6, P.seats[i] - 0.2, { col: [0.12, 0.25, 0.5] }));
+      }
+      for (sg = -1; sg <= 1; sg += 2) trimP.push(beamPart(sg * 0.2, roofY - 0.3, -4.2, sg * 0.2, roofY - 0.3, 3.2, 0.04, { col: CHROME }));
+      trimP.push(boxPart(0.04, 1.75, 1.15, -(X.cabW / 2 + 0.014), belt + 0.9, 3.0, { col: [0.2, 0.32, 0.4] }));
+      trimP.push(boxPart(0.05, 1.8, 0.05, -(X.cabW / 2 + 0.02), belt + 0.9, 2.4, { col: CHROME }));
+      trimP.push(boxPart(0.05, 1.8, 0.05, -(X.cabW / 2 + 0.02), belt + 0.9, 3.6, { col: CHROME }));
+    }
+    if (P.roofUnits) for (i = 0; i < P.roofUnits.length; i++) trimP.push(boxPart(1.2, 0.25, P.roofUnits[i][1], 0, roofY + 0.12, P.roofUnits[i][0], { col: GREY }));
+    if (P.bigBumper && !P.monster) trimP.push(boxPart(W * 0.96, 0.12, 0.12, 0, 0.3, L / 2 + 0.2, { col: DARK }));
+  }
+  // lofted trim for the sit-on-top rider shared by ATV and jet-ski (all coordinates local to the template)
+  function riderParts(out, o) { // o: {seatZ, seatY, bar:[y,z], track, shortsCol, topCol, helmet}
+    var sg, JK = o.topCol, JN = o.shortsCol, SK = o.skin || [0.82, 0.62, 0.48], GL = [0.05, 0.05, 0.05];
+    out.push({ g: new THREE.BoxGeometry(0.4, 0.54, 0.25), m: mat4(0, o.seatY + 0.5, o.seatZ + 0.08, 0.28, 0, 0), col: JK });
+    out.push(boxPart(0.36, 0.17, 0.3, 0, o.seatY + 0.14, o.seatZ, { col: JN }));
+    out.push(ellP(0.15, 0.16, 0.17, 0, o.seatY + 0.98, o.seatZ + 0.24, { col: o.helmet || SK }));
+    if (o.helmet) out.push(boxPart(0.2, 0.07, 0.05, 0, o.seatY + 0.98, o.seatZ + 0.4, { col: [0.03, 0.03, 0.05] }));
+    for (sg = -1; sg <= 1; sg += 2) {
+      out.push(beamPart(sg * 0.2, o.seatY + 0.74, o.seatZ + 0.12, sg * 0.3, o.seatY + 0.46, o.seatZ + 0.48, 0.1, { col: JK }));
+      out.push(beamPart(sg * 0.3, o.seatY + 0.46, o.seatZ + 0.48, sg * 0.33, o.bar[0], o.bar[1] - 0.02, 0.08, { col: SK }));
+      out.push(boxPart(0.09, 0.09, 0.1, sg * 0.33, o.bar[0], o.bar[1], { col: GL }));
+      out.push(beamPart(sg * 0.13, o.seatY + 0.1, o.seatZ, sg * 0.27, o.seatY + 0.14, o.seatZ + 0.42, 0.14, { col: JN }));
+      out.push(beamPart(sg * 0.27, o.seatY + 0.14, o.seatZ + 0.42, sg * o.track, o.footY + 0.1, o.footZ, 0.11, { col: o.legCol || JN }));
+      out.push(boxPart(0.11, 0.1, 0.24, sg * o.track, o.footY, o.footZ + 0.04, { col: [0.08, 0.06, 0.05] }));
+    }
+  }
+
+  function templateAtv(type) {
+    var s = SPECS[type], wr = s.wr, i, sg, tw = 0.34;
+    var bodyP = [], trimP = [], lampP = [], riderP = [], steerP = [];
+    var tx = 0.56, zf = 0.8, zr = -0.78;
+    for (sg = -1; sg <= 1; sg += 2) {
+      bodyP.push({ g: extrudeSide([[-0.44, 0.02], [0.44, 0.02], [0.5, 0.1], [0.3, 0.2], [-0.32, 0.2], [-0.48, 0.1]], 0.36, 0.04, 1), m: mat4(sg * tx, 0.82, zf) });
+      bodyP.push({ g: extrudeSide([[-0.46, 0.02], [0.44, 0.02], [0.42, 0.12], [-0.3, 0.22], [-0.5, 0.12]], 0.38, 0.04, 1), m: mat4(sg * tx, 0.84, zr) });
+    }
+    bodyP.push({ g: extrudeSide([[-0.15, 0.56], [0.2, 0.52], [0.72, 0.64], [0.78, 0.82], [0.42, 1.0], [0.0, 0.96], [-0.15, 0.8]], 0.58, 0.07, 1) });
+    bodyP.push({ g: extrudeSide([[-0.95, 0.56], [-0.3, 0.54], [-0.3, 0.8], [-0.9, 0.76]], 0.62, 0.05, 1) });
+    bodyP.push({ g: extrudeSide([[-0.82, 0.78], [-0.02, 0.84], [-0.02, 0.96], [-0.8, 0.9]], 0.46, 0.05, 1), tone: 1 });
+    trimP.push(boxPart(0.5, 0.18, 1.4, 0, 0.5, 0.0, { col: DARK }));
+    trimP.push(boxPart(0.52, 0.04, 0.46, 0, 0.74, 1.0, { col: GREY }));
+    trimP.push(boxPart(0.54, 0.04, 0.5, 0, 0.9, -1.0, { col: GREY }));
+    for (sg = -1; sg <= 1; sg += 2) {
+      trimP.push(beamPart(sg * 0.4, 0.5, zf, sg * (tx - 0.1), wr, zf, 0.07, { col: GREY }));
+      trimP.push(beamPart(sg * 0.4, 0.5, zr, sg * (tx - 0.1), wr, zr, 0.07, { col: GREY }));
+      trimP.push(boxPart(0.2, 0.04, 0.7, sg * 0.4, 0.44, -0.02, { col: DARK }));
+      trimP.push(boxPart(0.05, 0.05, 0.4, sg * 0.28, 0.9, 1.0, { col: DARK }));
+    }
+    trimP.push(boxPart(0.7, 0.07, 0.07, 0, wr, zf, { col: GREY })); trimP.push(boxPart(0.7, 0.07, 0.07, 0, wr, zr, { col: GREY }));
+    var can = new THREE.CylinderGeometry(0.075, 0.06, 0.55, 8); can.rotateX(PI / 2);
+    trimP.push({ g: can, m: mat4(0.28, 0.58, -0.98, 0.1, 0, 0), col: CHROME });
+    // handlebars (rotate with the steering)
+    steerP.push(beamPart(0, 0, 0, 0, 0.26, 0.05, 0.06, { col: DARK }));
+    steerP.push(boxPart(0.74, 0.04, 0.05, 0, 0.27, 0.06, { col: DARK }));
+    for (sg = -1; sg <= 1; sg += 2) { steerP.push(boxPart(0.12, 0.05, 0.05, sg * 0.36, 0.27, 0.06, { col: [0.02, 0.02, 0.02] })); steerP.push(boxPart(0.02, 0.1, 0.08, sg * 0.3, 0.3, 0.1, { col: CHROME })); }
+    steerP.push(boxPart(0.16, 0.06, 0.1, 0, 0.14, 0.14, { col: GREY }));
+    lampP.push(boxPart(0.18, 0.12, 0.07, 0.2, 0.86, zf + 0.5, { name: 'hl' }));
+    lampP.push(boxPart(0.18, 0.12, 0.07, -0.2, 0.86, zf + 0.5, { name: 'hr' }));
+    lampP.push(boxPart(0.16, 0.08, 0.05, 0.18, 0.86, zr - 0.4, { name: 'tl' }));
+    lampP.push(boxPart(0.16, 0.08, 0.05, -0.18, 0.86, zr - 0.4, { name: 'tr' }));
+    var pg = new THREE.PlaneGeometry(0.28, 0.16); pg.rotateY(PI);
+    riderParts(riderP, { seatZ: -0.42, seatY: 0.86, bar: [1.2, 0.63], track: 0.37, footY: 0.46, footZ: -0.14, topCol: [0.85, 0.38, 0.08], shortsCol: [0.12, 0.16, 0.28], helmet: [0.92, 0.92, 0.95] });
+    var slots = [];
+    for (sg = -1; sg <= 1; sg += 2) { slots.push({ x: sg * tx, y: wr, z: zf, front: true }); slots.push({ x: sg * tx, y: wr, z: zr, front: false }); }
+    farWheelParts(slots, wr, tw, trimP);
+    var T = { spec: s, prof: { spokes: 6 }, hoodPivot: null, belt: 0.9, roofY: 1.1, cabZ: 0, hx: 0.2, wheels: slots, wheelGeo: wheelGeo(wr, 6, tw), atv: true,
+      glow: [[0.2, 0.86, zf + 0.55, 0], [-0.2, 0.86, zf + 0.55, 0], [0.18, 0.86, zr - 0.45, 1], [-0.18, 0.86, zr - 0.45, 1]] };
+    finishLamps(T, lampP, [{ g: pg, m: mat4(0, 0.7, zr - 0.49) }]);
+    T.body = mergeParts(bodyP, true); T.hood = null; T.trim = mergeParts(trimP);
+    T.bodyCut = Infinity; T.trimCut = T.trim.ranges.farW0 ? T.trim.ranges.farW0[0] : Infinity;
+    T.glass = null;
+    T.steer = { geo: mergeParts(steerP).geo, pos: [0, 0.95, 0.42] };
+    T.rider = mergeParts(riderP).geo;
+    T.cone = coneGeo([[0.2, 0.86, zf + 0.5], [-0.2, 0.86, zf + 0.5]]);
+    return T;
+  }
+
+  function templateJetski(type) {
+    var s = SPECS[type], i, sg;
+    var bodyP = [], trimP = [], lampP = [], riderP = [], steerP = [], glassP = [];
+    bodyP.push(ellP(0.6, 0.32, 1.52, 0, 0.2, 0, { tone: function (x, y) { return y < 0.0 ? 5 : (y > 0.38 ? 6 : 0); } }));
+    bodyP.push(ellP(0.5, 0.2, 1.1, 0, 0.42, -0.2, { tone: 6 }));
+    bodyP.push(ellP(0.44, 0.3, 0.78, 0, 0.55, 0.62));
+    bodyP.push(ellP(0.24, 0.2, 0.42, 0, 0.3, 1.32));
+    trimP.push(ellP(0.2, 0.1, 0.55, 0, 0.64, -0.5, { col: [0.05, 0.05, 0.06] }));
+    trimP.push(ellP(0.4, 0.08, 0.34, 0, 0.5, -1.22, { col: [0.05, 0.05, 0.06] }));
+    for (sg = -1; sg <= 1; sg += 2) {
+      trimP.push(boxPart(0.24, 0.04, 1.2, sg * 0.56, 0.34, -0.45, { col: [0.07, 0.07, 0.08] }));
+      trimP.push(boxPart(0.04, 0.06, 0.9, sg * 0.44, 0.38, 0.15, { col: CHROME }));
+    }
+    var nz = new THREE.CylinderGeometry(0.17, 0.13, 0.3, 10); nz.rotateX(PI / 2);
+    trimP.push({ g: nz, m: mat4(0, 0.18, -1.55), col: GREY });
+    trimP.push({ g: new THREE.TorusGeometry(0.15, 0.025, 5, 10), m: mat4(0, 0.18, -1.7), col: CHROME });
+    trimP.push(beamPart(0.15, 0.55, -1.4, -0.15, 0.55, -1.4, 0.04, { col: CHROME }));
+    glassP.push({ g: extrudeSide([[0.45, 0.8], [0.7, 0.8], [0.5, 1.02], [0.44, 1.0]], 0.4, 0.01, 1), col: [0.12, 0.16, 0.2] });
+    steerP.push(beamPart(0, 0, 0, 0, 0.18, 0.03, 0.06, { col: DARK }));
+    steerP.push(boxPart(0.62, 0.04, 0.05, 0, 0.2, 0.04, { col: DARK }));
+    for (sg = -1; sg <= 1; sg += 2) { steerP.push(boxPart(0.12, 0.05, 0.05, sg * 0.34, 0.2, 0.04, { col: [0.02, 0.02, 0.02] })); steerP.push(boxPart(0.03, 0.06, 0.07, sg * 0.26, 0.24, 0.06, { col: CHROME })); }
+    steerP.push(boxPart(0.18, 0.05, 0.1, 0, 0.09, 0.1, { col: GREY }));
+    lampP.push(boxPart(0.22, 0.09, 0.06, 0, 0.62, 1.38, { name: 'hl' }));
+    lampP.push(boxPart(0.2, 0.08, 0.06, 0, 0.6, -1.52, { name: 'tl' }));
+    riderParts(riderP, { seatZ: -0.5, seatY: 0.62, bar: [0.98, 0.34], track: 0.5, footY: 0.4, footZ: -0.4, topCol: [0.95, 0.5, 0.08], shortsCol: [0.1, 0.3, 0.55], legCol: [0.84, 0.64, 0.5] });
+    var T = { spec: s, prof: {}, hoodPivot: null, belt: 0.6, roofY: 1.0, cabZ: 0, hx: 0, wheels: [], wheelGeo: null, boat: true,
+      glow: [[0, 0.7, 1.45, 0], [0, 0.62, -1.6, 1]] };
+    finishLamps(T, lampP, []);
+    T.body = mergeParts(bodyP, true); T.hood = null; T.trim = mergeParts(trimP);
+    T.bodyCut = Infinity; T.trimCut = Infinity;
+    T.glass = mergeParts(glassP, true).geo;
+    T.steer = { geo: mergeParts(steerP).geo, pos: [0, 0.78, 0.36] };
+    T.rider = mergeParts(riderP).geo;
+    T.cone = coneGeo([[0, 0.62, 1.4]]);
+    return T;
+  }
+
+  // ---- player helicopter (v8.4): painted cabin, glass canopy, tail boom + fin, skids; main / tail rotors spin as separate groups
+  function templateHeli(type) {
+    var s = SPECS[type], i, sg;
+    var bodyP = [], trimP = [], lampP = [], glassP = [], rotP = [], tailP = [];
+    var GL = [0.1, 0.14, 0.2];
+    bodyP.push(ellP(1.05, 0.92, 2.05, 0, 1.2, 0.35, { tone: function (x, y) { return y < 0.65 ? 1 : 0; } }));
+    bodyP.push(ellP(0.62, 0.5, 1.4, 0, 1.55, -0.55, { tone: 0 }));
+    bodyP.push(beamPart(0, 1.5, -1.5, 0, 1.62, -4.5, 0.42, { tone: 0 }));
+    bodyP.push(beamPart(0, 1.5, -1.6, 0, 1.6, -3.0, 0.55, { tone: 0 }));
+    bodyP.push(boxPart(0.09, 1.05, 0.85, 0, 2.15, -4.55, { tone: 0 }));
+    bodyP.push(boxPart(1.7, 0.07, 0.5, 0, 1.68, -4.1, { tone: 0 }));
+    bodyP.push(boxPart(0.12, 0.5, 0.6, 0, 1.15, -4.6, { tone: 1 }));
+    glassP.push({ g: (function () { var g = new THREE.SphereGeometry(1, isLow() ? 8 : 14, isLow() ? 6 : 10); g.scale(0.96, 0.7, 1.0); return g; })(), m: mat4(0, 1.45, 1.25), col: GL });
+    for (sg = -1; sg <= 1; sg += 2) glassP.push({ g: new THREE.BoxGeometry(0.05, 0.55, 1.15), m: mat4(sg * 0.99, 1.45, 0.25), col: GL });
+    // seats, console, dash, mast, gearbox, engine cowl, exhaust
+    for (sg = -1; sg <= 1; sg += 2) {
+      trimP.push(boxPart(0.5, 0.14, 0.5, sg * 0.4, 0.78, 0.55, { col: INT }));
+      trimP.push({ g: new THREE.BoxGeometry(0.5, 0.6, 0.12), m: mat4(sg * 0.4, 1.12, 0.25, -0.15, 0, 0), col: INT });
+      trimP.push(boxPart(0.5, 0.1, 0.9, sg * 0.4, 0.66, -0.6, { col: GREY }));
+    }
+    trimP.push(boxPart(1.5, 0.2, 0.4, 0, 1.12, 1.55, { col: DARK }));
+    trimP.push({ g: new THREE.TorusGeometry(0.17, 0.02, 5, 12), m: mat4(0.4, 1.0, 1.15, -0.7, 0, 0), col: DARK });
+    trimP.push(boxPart(0.1, 0.5, 0.1, 0, 0.9, 1.25, { col: GREY }));
+    var mast = new THREE.CylinderGeometry(0.09, 0.14, 0.75, 8);
+    trimP.push({ g: mast, m: mat4(0, 2.35, 0.2), col: CHROME });
+    trimP.push(boxPart(0.6, 0.35, 0.8, 0, 2.15, -0.35, { col: GREY }));
+    var ex = new THREE.CylinderGeometry(0.08, 0.1, 0.5, 8); ex.rotateX(PI / 2);
+    trimP.push({ g: ex, m: mat4(0.25, 2.0, -1.2), col: CHROME });
+    // skids
+    for (sg = -1; sg <= 1; sg += 2) {
+      trimP.push(boxPart(0.11, 0.1, 3.6, sg * 1.05, 0.16, 0.2, { col: GREY }));
+      trimP.push(beamPart(sg * 1.05, 0.2, 1.7, sg * 1.02, 0.12, 2.2, 0.1, { col: GREY }));
+      trimP.push(beamPart(sg * 1.05, 0.16, 1.0, sg * 0.75, 0.75, 1.0, 0.09, { col: GREY }));
+      trimP.push(beamPart(sg * 1.05, 0.16, -0.7, sg * 0.75, 0.75, -0.7, 0.09, { col: GREY }));
+    }
+    trimP.push(boxPart(0.3, 0.12, 0.12, 0, 0.55, 1.95, { col: [0.9, 0.9, 0.7] }));
+    // main rotor: two blades + hub (spins about Y); tail rotor: two blades (spins about X)
+    for (i = 0; i < 2; i++) {
+      rotP.push({ g: new THREE.BoxGeometry(5.4, 0.045, 0.32), m: mat4(0, 0, 0, 0, i * PI / 2, 0), col: [0.08, 0.08, 0.09] });
+      rotP.push({ g: new THREE.BoxGeometry(0.55, 0.05, 0.34), m: mat4(0, 0, 0, 0, i * PI / 2, 0), col: [0.9, 0.7, 0.1] });
+    }
+    rotP.push(boxPart(0.3, 0.2, 0.3, 0, 0, 0, { col: GREY }));
+    for (i = 0; i < 2; i++) tailP.push({ g: new THREE.BoxGeometry(0.04, 1.5, 0.12), m: mat4(0, 0, 0, i * PI / 2, 0, 0), col: [0.08, 0.08, 0.09] });
+    tailP.push(boxPart(0.1, 0.16, 0.16, 0, 0, 0, { col: GREY }));
+    lampP.push(boxPart(0.3, 0.14, 0.08, 0.55, 0.9, 2.2, { name: 'hl' }));
+    lampP.push(boxPart(0.3, 0.14, 0.08, -0.55, 0.9, 2.2, { name: 'hr' }));
+    lampP.push(boxPart(0.16, 0.1, 0.08, 0.15, 1.6, -4.95, { name: 'tl' }));
+    lampP.push(boxPart(0.16, 0.1, 0.08, -0.15, 1.6, -4.95, { name: 'tr' }));
+    lampP.push(boxPart(0.08, 0.08, 0.12, 1.07, 1.1, 0.3, { name: 'nl' }));
+    lampP.push(boxPart(0.08, 0.08, 0.12, -1.07, 1.1, 0.3, { name: 'nr' }));
+    lampP.push(boxPart(0.1, 0.1, 0.1, 0, 2.7, -4.55, { name: 'nw' }));
+    var T = { spec: s, prof: {}, hoodPivot: null, belt: 1.0, roofY: 2.0, cabZ: 0, hx: 0.55, wheels: [], wheelGeo: null, heli: true,
+      glow: [[0.55, 0.9, 2.3, 0], [-0.55, 0.9, 2.3, 0], [1.1, 1.1, 0.34, 6], [-1.1, 1.1, 0.34, 7], [0, 2.75, -4.55, 8]] };
+    finishLamps(T, lampP, []);
+    T.body = mergeParts(bodyP, true); T.hood = null; T.trim = mergeParts(trimP);
+    T.bodyCut = Infinity; T.trimCut = Infinity;
+    T.glass = mergeParts(glassP, true).geo;
+    T.rotor = { geo: mergeParts(rotP).geo, pos: [0, 2.78, 0.2] };
+    T.tailRotor = { geo: mergeParts(tailP).geo, pos: [0.2, 1.95, -4.62] };
+    T.cone = coneGeo([[0.55, 0.9, 2.2], [-0.55, 0.9, 2.2]]);
+    return T;
+  }
+
   function template(type, police) {
     var tk = (police && SPECS[type].boat) ? type + '#police' : type;
     if (TPL[tk]) return TPL[tk];
     if (SPECS[type].bike) return (TPL[type] = templateBike(type));
+    if (SPECS[type].atv) return (TPL[type] = templateAtv(type));
+    if (SPECS[type].heli) return (TPL[type] = templateHeli(type));
+    if (SPECS[type].jetski) return (TPL[type] = templateJetski(type));
     if (SPECS[type].boat) return (TPL[tk] = templateBoat(type, !!police));
     var s = SPECS[type], P = PROF[type], L = s.L, W = s.W, hw = W / 2, c = s.clear;
     var bodyP = [], hoodP = [], glassP = [], trimP = [], lampP = [], i, sg;
     var cab = P.cab, nC = cab.length;
     var belt = cab[1][1], roofY = cab[1][2], cabZc = (cab[1][0] + cab[nC - 2][0]) / 2;
-    var isPolice = type === 'police', stripes = !!P.stripes, open = !!P.open, intC = P.intCol || INT;
+    var isPolice = type === 'police', stripes = !!P.stripes, open = !!P.open, intC = P.intCol || INT, lightbar = isPolice || !!P.lightbar;
     // --- main body: extruded SIDE PROFILE (rounded roofline via corner cutting, bevelled edges)
     var HT = 0.05, BV = 0.085;
     var bRows = P.body, nB = bRows.length, zLastB = bRows[nB - 1][0];
@@ -394,6 +714,8 @@
       g: extrudeSide(bp, W, BV, stripes ? 10 : 1), tone: function (x, y, z) {
         if (open && abs(x) < hw * 0.9 && z > P.tub[0] - 0.08 && z < P.tub[1] + 0.06 && y > P.tubY - 0.06 && y < P.tubY + 0.28) return 7;
         if (stripes && y > P.stripeY && abs(x) < 0.2 * hw) return 1;
+        if (P.band && abs(x) > hw * 0.9 && y > P.band[0] && y < P.band[1]) return P.band[2];
+        if (P.bed && abs(x) < hw * 0.93 && z > P.bed[0] && z < P.bed[1] && y > P.bed[2] - 0.05) return 4;
         return 0;
       }
     });
@@ -452,13 +774,14 @@
     var hg = extrudeSide(hp2, W * 0.9, 0.028, (stripes && type === 'muscle') ? 8 : 1);
     hg.translate(0, -y0, -z0);
     hoodP.push({ g: hg, tone: function (x, y, z) { return (stripes && type === 'muscle' && abs(x) < 0.22 * hw) ? 1 : 0; } });
-    if (P.scoop) hoodP.push(boxPart(0.55, 0.1, 0.8, 0, 0.1, 1.0, { tone: 1 }));
+    if (P.scoop) hoodP.push(boxPart(P.monster ? 0.9 : 0.55, P.monster ? 0.25 : 0.1, 0.8, 0, P.monster ? 0.2 : 0.1, P.scoopZ || 1.0, { tone: 1 }));
     var hoodPivot = [0, y0, z0];
     // --- extras on body
     if (P.wing) {
-      bodyP.push(boxPart(W * 0.9, 0.05, 0.36, 0, roofY - 0.62, -L / 2 + 0.2, { tone: 1 }));
-      bodyP.push(boxPart(0.06, 0.3, 0.12, hw * 0.55, roofY - 0.78, -L / 2 + 0.25, { tone: 1 }));
-      bodyP.push(boxPart(0.06, 0.3, 0.12, -hw * 0.55, roofY - 0.78, -L / 2 + 0.25, { tone: 1 }));
+      var wy = P.wingY !== undefined ? P.wingY : roofY - 0.62;
+      bodyP.push(boxPart(W * 0.9, 0.05, 0.36, 0, wy, -L / 2 + 0.2, { tone: 1 }));
+      bodyP.push(boxPart(0.06, 0.3, 0.12, hw * 0.55, wy - 0.16, -L / 2 + 0.25, { tone: 1 }));
+      bodyP.push(boxPart(0.06, 0.3, 0.12, -hw * 0.55, wy - 0.16, -L / 2 + 0.25, { tone: 1 }));
     }
     if (P.cargo) {
       bodyP.push(boxPart(W * 0.96, 1.75, 3.7, 0, 1.2 + 0.9, -1.2, { tone: 3 }, [3, 3, 6]));
@@ -476,14 +799,14 @@
     trimP.push(boxPart(W * 0.42, 0.02, 0.04, 0, gy + 0.085, gz + 0.004, { col: CHROME }));
     trimP.push(boxPart(W * 0.9, 0.04, L * 0.96, 0, c + 0.06, 0, { col: DARK }));
     var seatZ = f1[0] - (type === 'truck' ? 0.55 : 0.6), chh = open ? 0.5 : max(0.3, roofY - belt), sx = hw * 0.42;
-    var seamF = min(f0[0] - 0.15, L * 0.31 - s.wr - 0.15), fourDoor = type === 'sedan' || type === 'police' || type === 'suv';
+    var seamF = min(f0[0] - 0.15, L * 0.31 - s.wr - 0.15), fourDoor = !!P.fourDoor;
     for (sg = -1; sg <= 1; sg += 2) {
       trimP.push(boxPart(0.06, 0.1, L * 0.4, sg * (hw * 0.995), c + 0.12, 0, { col: GREY }));
       trimP.push(boxPart(0.14, 0.1, 0.18, sg * (cabW / 2 + 0.1), belt + 0.1, f0[0] - 0.35, { col: DARK }));
       trimP.push(boxPart(0.02, 0.085, 0.16, sg * (cabW / 2 + 0.17), belt + 0.1, f0[0] - 0.35, { col: CHROME }));
       trimP.push(boxPart(0.03, 0.03, 0.08, sg * (cabW / 2 + 0.03), belt + 0.04, f0[0] - 0.3, { col: DARK }));
-      var ex = new THREE.CylinderGeometry(type === 'muscle' ? 0.07 : 0.05, type === 'muscle' ? 0.07 : 0.05, 0.3, 8); ex.rotateX(PI / 2);
-      trimP.push({ g: ex, m: mat4(sg * hw * (type === 'sports' ? 0.3 : 0.62), c + 0.14, -L / 2 - 0.08), col: CHROME });
+      var exr = (type === 'muscle' || P.monster) ? 0.07 : (type === 'supercar' ? 0.06 : 0.05), ex = new THREE.CylinderGeometry(exr, exr, 0.3, 8); ex.rotateX(PI / 2);
+      trimP.push({ g: ex, m: mat4(sg * hw * (P.exX !== undefined ? P.exX : (type === 'sports' ? 0.3 : 0.62)), c + 0.14, -L / 2 - 0.08), col: CHROME });
       // chrome belt strip + door handles + door seams
       if (!open) trimP.push(boxPart(0.025, 0.022, zF1 - zG0 - 0.15, sg * (cabW / 2 + 0.012), belt + 0.012, (zF1 + zG0) / 2, { col: CHROME }));
       trimP.push(boxPart(0.025, 0.035, 0.16, sg * (hw + 0.012), belt - 0.16, seatZ + 0.25, { col: CHROME }));
@@ -491,6 +814,7 @@
         var seamH = belt - c - 0.17, seamY = (belt + c + 0.13) / 2;
         trimP.push(boxPart(0.012, seamH, 0.018, sg * (hw + 0.004), seamY, seamF, { col: DARK }));
         trimP.push(boxPart(0.012, seamH, 0.018, sg * (hw + 0.004), seamY, seatZ - 0.4, { col: DARK }));
+        if (P.extraSeams) for (var es = 0; es < P.extraSeams.length; es++) trimP.push(boxPart(0.012, seamH, 0.018, sg * (hw + 0.004), seamY, P.extraSeams[es], { col: DARK }));
         if (fourDoor) {
           var zR = max(seatZ - 1.3, -L * 0.31 + s.wr + 0.12);
           trimP.push(boxPart(0.012, seamH, 0.018, sg * (hw + 0.004), seamY, zR, { col: DARK }));
@@ -510,7 +834,7 @@
     trimP.push({ g: sw, m: mat4(sx, belt + 0.14, seatZ + 0.5, -0.5, 0, 0), col: DARK });
     trimP.push(beamPart(sx, belt + 0.14, seatZ + 0.5, sx, dashY - 0.02, dashZ - 0.1, 0.05, { col: DARK }));
     trimP.push(boxPart(0.2, 0.18, 0.7, 0, (open ? P.tubY + 0.08 : belt - 0.05), seatZ + 0.25, { col: DARK }));
-    if (!open && type !== 'sports' && type !== 'truck' && r1[0] < seatZ - 0.9) {
+    if (!open && !P.noRear && r1[0] < seatZ - 0.9) {
       var rTop = belt + chh * 0.62, rH = rTop - (belt - 0.35);
       trimP.push({ g: new THREE.BoxGeometry(cabW * 0.8, rH, 0.12), m: mat4(0, rTop - rH / 2, seatZ - 1.08, -0.2, 0, 0), col: intC });
       for (sg = -1; sg <= 1; sg += 2) trimP.push(boxPart(0.24, 0.13, 0.09, sg * sx, rTop + 0.06, seatZ - 1.12, { col: intC }));
@@ -518,14 +842,16 @@
     if (P.rails) for (sg = -1; sg <= 1; sg += 2) trimP.push(boxPart(0.05, 0.06, cab[2][0] - cab[1][0] - 0.2, sg * hw * 0.62, roofY + 0.05, (cab[1][0] + cab[2][0]) / 2, { col: DARK }));
     if (P.vent) trimP.push(boxPart(0.7, 0.1, 0.5, 0, roofY + 0.05, -1.0, { col: GREY }));
     if (P.stacks) for (sg = -1; sg <= 1; sg += 2) trimP.push(boxPart(0.1, 1.5, 0.1, sg * (hw + 0.02), 1.9, 0.82, { col: CHROME }));
-    if (isPolice) {
-      trimP.push(boxPart(1.2, 0.07, 0.4, 0, roofY + 0.04, cabZc, { col: DARK }));
-      trimP.push(boxPart(W * 0.6, 0.3, 0.08, 0, 0.62, L / 2 + 0.16, { col: DARK }));
+    var lbZ = P.lbZ !== undefined ? P.lbZ : cabZc;
+    if (lightbar) {
+      trimP.push(boxPart(1.2, 0.07, 0.4, 0, roofY + 0.04, lbZ, { col: DARK }));
+      if (isPolice) trimP.push(boxPart(W * 0.6, 0.3, 0.08, 0, 0.62, L / 2 + 0.16, { col: DARK }));
     }
+    addExtras(P, type, s, trimP, bodyP, lampP, { hw: hw, W: W, L: L, c: c, belt: belt, roofY: roofY, cabZc: cabZc, f0: f0, f1: f1, r0: r0, r1: r1, seatZ: seatZ, sx: sx, cabW: cabW });
     // wheel slots + far-LOD wheels appended at the END of the trim mesh
-    var wz = L * (type === 'truck' ? 0.3 : 0.31), slots = [];
-    for (sg = -1; sg <= 1; sg += 2) for (var ax = 0; ax < 2; ax++) slots.push({ x: sg * (W / 2 - 0.13), y: s.wr, z: ax === 0 ? wz : -wz, front: ax === 0, dual: type === 'truck' && ax === 1 });
-    farWheelParts(slots, s.wr, 0.3, trimP);
+    var wz = L * (type === 'truck' ? 0.3 : 0.31), slots = [], axs = P.axles || [wz, -wz], twd = P.tw || 0.3;
+    for (sg = -1; sg <= 1; sg += 2) for (var ax = 0; ax < 2; ax++) slots.push({ x: sg * (W / 2 - (P.monster ? 0.3 : 0.13)), y: s.wr, z: axs[ax], front: ax === 0, dual: (type === 'truck' || !!P.dualRear) && ax === 1 });
+    farWheelParts(slots, s.wr, twd, trimP);
     // hood copy appended at the END of the body mesh (drawn instead of the hood mesh at far LOD)
     for (i = 0; i < hoodP.length; i++) {
       var hm = mat4(0, y0, z0); if (hoodP[i].m) hm.multiply(hoodP[i].m);
@@ -537,22 +863,23 @@
     lampP.push(boxPart(0.36, 0.16, 0.06, -hx, P.hy, L / 2 + 0.015, { name: 'hr' }));
     lampP.push(boxPart(0.34, 0.16, 0.06, tx, P.ty, -L / 2 - 0.015, { name: 'tl' }));
     lampP.push(boxPart(0.34, 0.16, 0.06, -tx, P.ty, -L / 2 - 0.015, { name: 'tr' }));
-    if (type === 'sports' || type === 'muscle' || type === 'convertible') lampP.push(boxPart(W * 0.5, 0.06, 0.05, 0, P.ty, -L / 2 - 0.02, { name: 'bar' }));
+    if (type === 'sports' || type === 'muscle' || type === 'convertible' || P.bar) lampP.push(boxPart(W * 0.5, 0.06, 0.05, 0, P.ty, -L / 2 - 0.02, { name: 'bar' }));
     lampP.push(boxPart(0.16, 0.07, 0.05, hw * 0.87, P.hy - 0.1, L / 2 + 0.012, { name: 'sfl' }));
     lampP.push(boxPart(0.16, 0.07, 0.05, -hw * 0.87, P.hy - 0.1, L / 2 + 0.012, { name: 'sfr' }));
     lampP.push(boxPart(0.16, 0.07, 0.05, hw * 0.87, P.ty - 0.12, -L / 2 - 0.012, { name: 'srl' }));
     lampP.push(boxPart(0.16, 0.07, 0.05, -hw * 0.87, P.ty - 0.12, -L / 2 - 0.012, { name: 'srr' }));
-    if (isPolice) {
-      lampP.push(boxPart(0.5, 0.14, 0.32, 0.27, roofY + 0.14, cabZc, { name: 'pr' }));
-      lampP.push(boxPart(0.5, 0.14, 0.32, -0.27, roofY + 0.14, cabZc, { name: 'pb' }));
+    if (lightbar) {
+      lampP.push(boxPart(0.5, 0.14, 0.32, 0.27, roofY + 0.14, lbZ, { name: 'pr' }));
+      lampP.push(boxPart(0.5, 0.14, 0.32, -0.27, roofY + 0.14, lbZ, { name: 'pb' }));
     }
+    if (P.sign) lampP.push(boxPart(0.56, 0.15, 0.24, 0, roofY + 0.1, cabZc, { name: 'sign' }));
     // glow sprite anchors: [x, y, z, kind] kind 0 head 1 tail 2 sigL 3 sigR 4 polR 5 polB 6 navRed 7 navGreen 8 navWhite
     var glow = [[hx, P.hy, L / 2 + 0.12, 0], [-hx, P.hy, L / 2 + 0.12, 0], [tx, P.ty, -L / 2 - 0.1, 1], [-tx, P.ty, -L / 2 - 0.1, 1],
       [hw * 0.87, P.hy - 0.1, L / 2 + 0.08, 2], [hw * 0.87, P.ty - 0.12, -L / 2 - 0.08, 2], [-hw * 0.87, P.hy - 0.1, L / 2 + 0.08, 3], [-hw * 0.87, P.ty - 0.12, -L / 2 - 0.08, 3]];
-    if (isPolice) glow.push([0.27, roofY + 0.24, cabZc, 4], [-0.27, roofY + 0.24, cabZc, 5]);
+    if (lightbar) glow.push([0.27, roofY + 0.24, lbZ, 4], [-0.27, roofY + 0.24, lbZ, 5]);
     // --- plates
     var pg1 = new THREE.PlaneGeometry(0.52, 0.26), pg2 = new THREE.PlaneGeometry(0.52, 0.26); pg2.rotateY(PI);
-    var T = { spec: s, prof: P, hoodPivot: hoodPivot, belt: belt, roofY: roofY, cabZ: cabZc, hx: hx, glow: glow, wheels: slots, wheelGeo: wheelGeo(s.wr, P.spokes || 3) };
+    var T = { spec: s, prof: P, hoodPivot: hoodPivot, belt: belt, roofY: roofY, cabZ: cabZc, hx: hx, glow: glow, wheels: slots, wheelGeo: wheelGeo(s.wr, P.spokes || 3, P.tw) };
     finishLamps(T, lampP, [{ g: pg1, m: mat4(0, P.by, bz + 0.126) }, { g: pg2, m: mat4(0, P.by + 0.02, -bz - 0.126) }]);
     T.body = mergeParts(bodyP, true); T.hood = mergeParts(hoodP, true); T.trim = mergeParts(trimP);
     T.bodyCut = T.body.ranges.hoodCopy ? T.body.ranges.hoodCopy[0] : Infinity;
@@ -742,10 +1069,11 @@
     var ic = (T.prof && T.prof.intCol) || INT;
     // tones: 0 paint, 1 black, 2 white, 3 cargo, 4 cladding, 5 boat bottom, 6 hull white, 7 interior tub, 8 teak
     var cols = [[pc.r, pc.g, pc.b], [0.04, 0.04, 0.05], [0.93, 0.93, 0.94], [cargo.r, cargo.g, cargo.b], [0.26, 0.27, 0.3],
-      Math.random() < 0.5 ? [0.5, 0.08, 0.08] : [0.08, 0.1, 0.22], [0.95, 0.95, 0.96], ic, [0.55, 0.36, 0.2]];
+      Math.random() < 0.5 ? [0.5, 0.08, 0.08] : [0.08, 0.1, 0.22], [0.95, 0.95, 0.96], ic, [0.55, 0.36, 0.2],
+      [0.78, 0.07, 0.09], [0.96, 0.78, 0.1], [0.12, 0.3, 0.7]]; // 9 red, 10 yellow, 11 blue (livery bands)
     var info = { group: root, bodyG: bodyG, spec: s, tpl: T, wheels: [], front: [], pivots: [], casters: [], lampKey: -1, shadow: null, lod: -1, hoodGone: false,
       ls: { head: 0, tail: 0, sl: false, sr: false, pol: 0, nav: 0, dark: false } };
-    var metal = (type === 'police' || type === 'van' || type === 'truck') ? 0.15 : 0.4;
+    var metal = (type === 'police' || type === 'van' || type === 'truck' || type === 'bus' || type === 'ambulance' || type === 'icecream' || type === 'pickup') ? 0.15 : (type === 'supercar' || type === 'limo' || type === 'monster') ? 0.5 : 0.4;
     var bodyMat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, metalness: s.boat ? 0.05 : metal, roughness: s.boat ? 0.35 : 0.28, envMap: M.env, envMapIntensity: 1, side: THREE.DoubleSide });
     info.bodyMat = bodyMat;
     var bGeo = T.body.geo.clone(); setColors(bGeo, T.body.tone, cols);
@@ -787,8 +1115,10 @@
       var sgp = new THREE.Group(); sgp.position.set(T.steer.pos[0], T.steer.pos[1], T.steer.pos[2]);
       var om = new THREE.Mesh(T.steer.geo, M.trim); sgp.add(om); bodyG.add(sgp); info.steerG = sgp; info.casters.push(om);
     }
+    if (T.rotor) { var rg = new THREE.Group(); rg.position.set(T.rotor.pos[0], T.rotor.pos[1], T.rotor.pos[2]); var rm = new THREE.Mesh(T.rotor.geo, M.trim); rg.add(rm); bodyG.add(rg); info.rotorG = rg; info.casters.push(rm); }
+    if (T.tailRotor) { var tg = new THREE.Group(); tg.position.set(T.tailRotor.pos[0], T.tailRotor.pos[1], T.tailRotor.pos[2]); var tm = new THREE.Mesh(T.tailRotor.geo, M.trim); tg.add(tm); bodyG.add(tg); info.tailG = tg; }
     if (T.rider) { var rd = new THREE.Mesh(T.rider, M.rider); rd.visible = false; bodyG.add(rd); info.rider = rd; info.casters.push(rd); }
-    if (!s.boat) {
+    if (!s.boat && !s.heli) {
       var sh = new THREE.Mesh(new THREE.PlaneGeometry(s.W * 1.15, s.L * 1.1), M.shadow);
       sh.rotation.x = -PI / 2; sh.position.y = 0.03; root.add(sh); info.shadow = sh;
     }
@@ -953,7 +1283,7 @@
     opts = opts || {};
     if (!SPECS[type]) type = 'sedan';
     var s = SPECS[type];
-    var pal = type === 'convertible' ? PASTEL : (s.boat ? BOATC : COLORS);
+    var pal = s.colors || (type === 'convertible' ? PASTEL : (s.boat ? BOATC : COLORS));
     var polBoat = !!(opts.police && s.boat);
     var color = opts.color != null ? opts.color : ((type === 'police' || polBoat) ? 0xf4f4f4 : pal[(Math.random() * pal.length) | 0]);
     var info = buildModel(type, color, polBoat);
@@ -973,6 +1303,7 @@
       sinkT: 0, sinkY0: 0, sunk: false, fallen: false, fallSide: 1, lean: 0, wheelie: 0, inWater: false, wakeT: 0, gY: 0
     };
     if (s.bike) v.radius = 0.75;
+    v.colOffs = s.L > 6.5 ? [s.L * 0.3, 0, -s.L * 0.3] : [s.L * 0.25, -s.L * 0.25];
     if (s.boat) { v.inWater = waterAt(v.pos.x, v.pos.z); v.pos.y = v.inWater ? waterLevel() : 0; v.gY = v.pos.y; }
     if (v.driver === 'cop') v.isCop = true;
     if (polBoat) v.police = true;
@@ -1183,6 +1514,7 @@
   function exitVehicle(force) {
     var st = Game.state, v = st.player && st.player.vehicle;
     if (!v) return null;
+    if (!force && v.spec.heli && (v.pos.y - (v.gY || 0) > 1.6 || abs(v.speed) > 5 || v.roof)) { emit('vehicleExitDenied', { vehicle: v, reason: v.roof ? 'roof' : 'airborne' }); return null; }
     var lx = cos(v.yaw), lz = -sin(v.yaw);
     var fx = sin(v.yaw), fz = cos(v.yaw);
     var off = v.width / 2 + 1.0;
@@ -1199,7 +1531,7 @@
       if (!worldCollide(x, z, 0.5)) { pick = { x: x, z: z }; break; }
     }
     if (!pick) pick = { x: v.pos.x + lx * off, z: v.pos.z + lz * off };
-    if (st.player.pos) { st.player.pos.x = pick.x; st.player.pos.z = pick.z; st.player.pos.y = (HAS_WATER && waterAt(pick.x, pick.z)) ? WL : groundAt(pick.x, pick.z); }
+    if (st.player.pos) { st.player.pos.x = pick.x; st.player.pos.z = pick.z; st.player.pos.y = (HAS_WATER && waterAt(pick.x, pick.z)) ? WL : groundAt(pick.x, pick.z); if (v.spec.heli && v.pos.y - (v.gY || 0) > 1.6) st.player.pos.y = v.pos.y; }
     st.player.vehicle = null;
     v.driver = null; v.signal = v.sigMan = v.sigAuto = 0; v.sigAutoT = 0;
     v.control.throttle = 0; v.control.steer = 0; v.control.brake = 0.5; v.control.handbrake = false;
@@ -1210,7 +1542,7 @@
   function honk(v) {
     if (!v || v.dead) return;
     v.hornT = 0.35;
-    emit('honk', { pos: v.pos.clone() });
+    emit('honk', { pos: v.pos.clone(), type: v.type });
   }
 
   // ---------- physics ----------
@@ -1240,8 +1572,107 @@
     if (k['KeyH'] && v.hornT <= 0) honk(v);
   }
 
+  // ---------- v8.4 helicopter flight model ----------
+  // Controls (player): W/S forward/back, A/D yaw, Space climb, Shift descend. Rotors spool up only with a pilot; lift needs rotorSpeed > 0.6.
+  function roofTop(x, z, r) { // tallest collider footprint overlapping (x,z) +- r; null when none
+    var w = Game.world, cs = w && w.colliders, best = null;
+    if (!cs) return null;
+    for (var i = 0; i < cs.length; i++) {
+      var c = cs[i];
+      if (x >= c.minX - r && x <= c.maxX + r && z >= c.minZ - r && z <= c.maxZ + r) {
+        var h = +c.h; if (!(h > 0)) h = 6;
+        if (best === null || h > best) best = h;
+      }
+    }
+    return best;
+  }
+  function heliGround(v) {
+    var x = v.pos.x, z = v.pos.z, g = waterAt(x, z) ? WL : groundAt(x, z);
+    if (worldCollide(x, z, 0.05)) { var rt = roofTop(x, z, 0); if (rt !== null && v.pos.y >= rt - 0.8) g = max(g, rt); }
+    v.roof = g > groundAt(x, z) + 1.2 && !waterAt(x, z);
+    return g;
+  }
+  function readHeliInput(v, dt) {
+    var k = Game.input && Game.input.keys; if (!k) return;
+    var c = v.control;
+    var fwd = k['KeyW'] || k['ArrowUp'], back = k['KeyS'] || k['ArrowDown'], left = k['KeyA'] || k['ArrowLeft'], right = k['KeyD'] || k['ArrowRight'];
+    c.throttle = (fwd && !back) ? 1 : ((back && !fwd) ? -1 : 0);
+    c.steer = (left ? 1 : 0) - (right ? 1 : 0);
+    c.lift = (k['Space'] ? 1 : 0) - ((k['ShiftLeft'] || k['ShiftRight']) ? 1 : 0);
+    c.brake = 0; c.handbrake = false;
+    v.hornT -= dt;
+    if (k['KeyH'] && v.hornT <= 0) honk(v);
+  }
+  function stepHeli(v, dt) {
+    if (v.sinkT > 0) return;
+    var s = v.spec, c = v.control, pilot = !!v.driver && !v.dead;
+    var rs0 = v.rotorSpeed || 0;
+    v.rotorSpeed = rs0 + clamp((pilot ? 1 : 0) - rs0, -(v.dead ? 0.6 : 0.2) * dt, 0.3 * dt);
+    var rs = v.rotorSpeed, gY = heliGround(v); v.gY = gY;
+    var alt = v.pos.y - gY, pw = v.power || 1;
+    var power = v.dead ? 0 : clamp((rs - 0.6) / 0.3, 0, 1) * pw;
+    var lift = pilot ? clamp(c.lift || 0, -1, 1) : 0;
+    var vyT = lift > 0 ? 11 * lift : 9 * lift * clamp((alt - 0.4) / 7, 0.2, 1); // flares out near the ground
+    if (alt <= 0.03 && lift <= 0) vyT = 0;
+    if (v.pos.y > 300 && vyT > 0) vyT = 0;
+    v.vy += (vyT - v.vy) * min(1, dt * 2.4) * power;
+    v.vy -= 24 * dt * (1 - power);
+    v.vy = clamp(v.vy, -45, 16);
+    v.pos.y += v.vy * dt;
+    if (v.pos.y <= gY) {
+      var imp = -v.vy;
+      if (imp > 6 && !v.dead) { damage(v, (imp - 6) * 30, undefined, undefined, 'crash'); crashEffects(v, imp, v.pos.x, v.pos.z); if (v.burning && imp > 5) explode(v); }
+      if (imp > 1) v.landImp = max(v.landImp, imp * 0.6);
+      v.vy = (v.dead && imp > 7) ? imp * 0.18 : 0;
+      v.pos.y = gY; alt = 0;
+    }
+    var yaw = v.yaw, fx = sin(yaw), fz = cos(yaw), lx = cos(yaw), lz = -sin(yaw);
+    var vf = v.vel.x * fx + v.vel.z * fz, vl = v.vel.x * lx + v.vel.z * lz, vf0 = vf;
+    var airborne = alt > 0.45, fly = airborne && power > 0.25 && pilot;
+    var thr = pilot ? clamp(c.throttle || 0, -1, 1) : 0;
+    if (fly) {
+      var ms = s.maxSpeed * pw, tg = thr > 0 ? ms * thr : ms * 0.35 * thr, a = s.accel * (thr === 0 ? 1.3 : 1);
+      vf += clamp(tg - vf, -a * dt * 1.3, a * dt);
+      vl *= Math.exp(-1.2 * dt);
+    } else {
+      var gd = Math.exp(-(airborne ? 0.3 : (v.dead ? 3 : 6)) * dt);
+      vf *= gd; vl *= gd;
+    }
+    var steerT = pilot ? clamp(c.steer || 0, -1, 1) : 0, rate = abs(steerT) > abs(v.steerSm) || steerT * v.steerSm < 0 ? 4 : 6;
+    v.steerSm += clamp(steerT - v.steerSm, -rate * dt, rate * dt);
+    var yawRate = v.steerSm * s.steer * (fly ? 1 : ((pilot && power > 0.9) ? 0.35 : 0));
+    v.yaw += yawRate * dt; v.yawRate = yawRate;
+    v.vel.x = fx * vf + lx * vl; v.vel.z = fz * vf + lz * vl;
+    v.speed = vf; v.slip = vl; v.climb = v.vy; v.lastAcc = (vf - vf0) / max(dt, 1e-4);
+    v.pos.x += v.vel.x * dt; v.pos.z += v.vel.z * dt;
+  }
+  function collideHeli(v) {
+    if (!Game.world || !Game.world.collide || v.sunk) return;
+    var offs = [1.5, -0.4, -3.4], rr = [1.25, 1.25, 0.6];
+    for (var i = 0; i < offs.length; i++) {
+      var px = v.pos.x + sin(v.yaw) * offs[i], pz = v.pos.z + cos(v.yaw) * offs[i];
+      var c = worldCollide(px, pz, rr[i]);
+      if (!c || c.nx === undefined) continue;
+      var top = roofTop(px, pz, rr[i]);
+      if (top === null) top = 6;
+      if (v.pos.y > top + 0.25) continue; // skids clear the roof
+      var pen = c.pen > 0 ? c.pen : 0.01;
+      v.pos.x += c.nx * pen; v.pos.z += c.nz * pen;
+      var vn = v.vel.x * c.nx + v.vel.z * c.nz;
+      if (vn < 0) {
+        v.vel.x -= 1.3 * vn * c.nx; v.vel.z -= 1.3 * vn * c.nz;
+        var impact = -vn;
+        if (impact > 3) {
+          if (!v.dead) damage(v, (impact - 4) * 12, undefined, undefined, 'crash');
+          crashEffects(v, impact, px, pz);
+        }
+      }
+    }
+  }
+
   function step(v, dt) {
     var s = v.spec, c = v.control, boat = !!s.boat;
+    if (s.heli) { stepHeli(v, dt); return; }
     var yaw = v.yaw, fx = sin(yaw), fz = cos(yaw), lx = cos(yaw), lz = -sin(yaw);
     var vf = v.vel.x * fx + v.vel.z * fz;
     var vl = v.vel.x * lx + v.vel.z * lz;
@@ -1358,6 +1789,7 @@
       return;
     }
     if (s.boat && !(v.dead && v.deadTime > 5)) return;
+    if (s.heli && !v.dead) return; // helicopters settle on the water surface like floats
     if (v.pos.y > WL + 0.4 || v.vy > 0.5) return; // airborne / on a bridge deck
     if (!waterAt(v.pos.x, v.pos.z)) return;
     v.sinkT = 0.001; v.sinkY0 = v.pos.y; v.vy = 0; v.engineOn = false; v.signal = v.sigMan = v.sigAuto = 0;
@@ -1381,6 +1813,7 @@
 
   function collideWorld(v) {
     if (!Game.world || !Game.world.collide || v.sunk) return;
+    if (v.spec.heli) { collideHeli(v); return; }
     var s = v.spec, r = s.W * 0.5 + 0.05;
     var offs = [s.L * 0.3, 0, -s.L * 0.3];
     for (var iter = 0; iter < 2; iter++) {
@@ -1420,11 +1853,11 @@
         if (dx * dx + dz * dz > reach * reach) continue;
         if (abs(a.pos.y - b.pos.y) > 2) continue;
         var ra = a.width * 0.5, rb = b.width * 0.5;
-        var ao0 = a.length * 0.25, bo0 = b.length * 0.25;
+        var aOf = a.colOffs || [a.length * 0.25, -a.length * 0.25], bOf = b.colOffs || [b.length * 0.25, -b.length * 0.25];
         var hit = false;
-        for (var m = 0; m < 2 && !hit; m++) {
-          for (var n = 0; n < 2; n++) {
-            var ao = m === 0 ? ao0 : -ao0, bo = n === 0 ? bo0 : -bo0;
+        for (var m = 0; m < aOf.length && !hit; m++) {
+          for (var n = 0; n < bOf.length; n++) {
+            var ao = aOf[m], bo = bOf[n];
             var ax = a.pos.x + sin(a.yaw) * ao, az = a.pos.z + cos(a.yaw) * ao;
             var bx = b.pos.x + sin(b.yaw) * bo, bz = b.pos.z + cos(b.yaw) * bo;
             var ddx = ax - bx, ddz = az - bz, d = Math.sqrt(ddx * ddx + ddz * ddz), minD = ra + rb;
@@ -1450,8 +1883,8 @@
                 }
                 crashEffects(a, impact, (ax + bx) / 2, (az + bz) / 2);
                 b.crashCd = 0.25;
-                a.yaw += clamp((m === 0 ? 1 : -1) * impact * 0.004, -0.1, 0.1) * wa;
-                b.yaw -= clamp((n === 0 ? 1 : -1) * impact * 0.004, -0.1, 0.1) * wb;
+                a.yaw += clamp((ao >= 0 ? 1 : -1) * impact * 0.004, -0.1, 0.1) * wa;
+                b.yaw -= clamp((bo >= 0 ? 1 : -1) * impact * 0.004, -0.1, 0.1) * wb;
               }
             }
             hit = true; break;
@@ -1480,6 +1913,7 @@
   }
   function runOverPeds(v) {
     if (v.dead || abs(v.speed) < 5) return;
+    if (v.spec.heli && v.pos.y - (v.gY || 0) > 1.5) return;
     var st = Game.state, t = st.time || 0;
     var fx = sin(v.yaw), fz = cos(v.yaw), lx = cos(v.yaw), lz = -sin(v.yaw);
     var hw = v.width / 2 + 0.35, hl = v.length / 2 + 0.2;
@@ -1504,7 +1938,7 @@
     var nav = (R.nl && alive && dark) ? 1 : 0;
     ls.head = head; ls.tail = tail; ls.sl = sl; ls.sr = sr; ls.pol = pol; ls.nav = nav; ls.dark = dark;
     info.headState = head;
-    var key = head | (tail << 2) | (sl ? 16 : 0) | (sr ? 32 : 0) | (pol << 6) | (alive ? 0 : 256) | (nav ? 512 : 0);
+    var key = head | (tail << 2) | (sl ? 16 : 0) | (sr ? 32 : 0) | (pol << 6) | (alive ? 0 : 256) | (nav ? 512 : 0) | (dark ? 1024 : 0);
     if (key === info.lampKey) return;
     info.lampKey = key;
     var hr = head === 2 ? 1 : (head === 1 ? 0.6 : 0.2), hg = head === 2 ? 0.96 : (head === 1 ? 0.58 : 0.2), hb = head === 2 ? 0.75 : (head === 1 ? 0.42 : 0.17);
@@ -1519,6 +1953,7 @@
       setLamp(g, R.pr, pol === 1 ? 1 : 0.28, pol === 1 ? 0.1 : 0, pol === 1 ? 0.1 : 0);
       setLamp(g, R.pb, pol === 2 ? 0.25 : 0, pol === 2 ? 0.4 : 0, pol === 2 ? 1 : 0.28);
     }
+    if (R.sign) setLamp(g, R.sign, alive ? 1 : 0.15, alive ? (dark ? 0.85 : 0.7) : 0.15, alive ? 0.2 : 0.15);
     if (R.nl) {
       setLamp(g, R.nl, nav ? 1 : 0.3, nav ? 0.12 : 0.04, nav ? 0.1 : 0.04);
       setLamp(g, R.nr, nav ? 0.15 : 0.04, nav ? 1 : 0.3, nav ? 0.3 : 0.08);
@@ -1568,7 +2003,7 @@
     m.position.copy(v.pos);
     m.rotation.y = v.yaw;
     info.nearVis = near && m.visible;
-    var lodD = isLow() ? 26 : 48;
+    var lodD = isLow() ? 20 : 34; // v8.4: tighter LOD (hood + wheels + lamps fold into body/trim draw ranges) keeps 20 mixed cars well under the draw-call budget
     setLod(v, (!v.dead && d2 > lodD * lodD) ? 1 : 0);
     if (!near) return;
     var sdt = min(dt, 0.033), alive = !v.dead && !(v.sinkT > 0);
@@ -1584,6 +2019,11 @@
     } else if (s.bike) {
       tp = alive ? clamp(-v.accSm * 0.002, -0.04, 0.04) : 0; tr = 0;
       bump = alive ? sin(T * 17 + v.phase) * 0.004 * spd : 0;
+    } else if (s.heli) {
+      var hf = alive && (v.rotorSpeed || 0) > 0.6 && v.pos.y - (v.gY || 0) > 0.4;
+      tp = hf ? clamp(v.speed * 0.0042 - v.accSm * 0.0025, -0.1, 0.2) : 0;
+      tr = hf ? clamp(-(v.yawRate || 0) * 0.14 - (v.slip || 0) * 0.015, -0.24, 0.24) : 0;
+      bump = alive ? sin(T * 31 + v.phase) * 0.012 * (v.rotorSpeed || 0) : 0;
     } else {
       tp = alive ? clamp(-v.accSm * 0.0034, -0.06, 0.06) : 0;
       tr = alive ? clamp((v.yawRate || 0) * v.speed * 0.0042, -0.1, 0.1) : 0;
@@ -1620,6 +2060,8 @@
       bg.rotation.x = v.pitch; bg.rotation.z = v.roll;
       bg.position.y = v.hv - (!s.boat && v.hp / v.maxHp < 0.3 ? 0.04 : 0);
     }
+    if (info.rider && !s.bike) info.rider.visible = !!v.driver && alive;
+    if (info.rotorG) { var rsp = v.rotorSpeed || 0; info.rotorG.rotation.y += rsp * dt * 34; if (info.tailG) info.tailG.rotation.x += rsp * dt * 55; }
     // hood: pops with damage (detached on explosion)
     if (alive) {
       var hpf = v.hp / v.maxHp;
@@ -1705,6 +2147,15 @@
       }
       return;
     }
+    if (s.heli) { // rotor wash near the ground
+      var halt = v.pos.y - (v.gY || 0);
+      if (halt < 8 && (v.rotorSpeed || 0) > 0.5 && Math.random() < dt * (low ? 10 : 24)) {
+        var ha = Math.random() * 6.28, hr = rnd(1, 5), onW = waterAt(x, z);
+        if (onW) foam(x + cos(ha) * hr, WL + 0.1, z + sin(ha) * hr, cos(ha) * 5, rnd(0.2, 0.8), sin(ha) * 5, 0xffffff, 0.8, 0.5, 1.8, 0.6, 0);
+        else smoke(x + cos(ha) * hr, (v.gY || 0) + 0.2, z + sin(ha) * hr, cos(ha) * 6, rnd(0.2, 0.8), sin(ha) * 6, 0xc8bfa8, 0.9, 0.6, 2.2, 0.35, 0);
+      }
+      return;
+    }
     if (v.fallen) return;
     // sliding -> skid marks + tyre smoke
     var sl = abs(v.slip), c = v.control;
@@ -1766,6 +2217,7 @@
     RAIN = (st.weather && st.weather.rain) || 0;
     HAS_WATER = !!(Game.world && typeof Game.world.isWater === 'function');
     WL = waterLevel();
+    if (!seeded && st.running && Game.world && Game.world.spawnPoints) seedWorld();
     var day = clamp((0.27 - abs(tod - 0.5)) / 0.05, 0, 1);
     ENVI = 0.3 + 0.7 * day;
     if (M.trim && abs(M.trim.envMapIntensity - ENVI) > 0.02) M.trim.envMapIntensity = ENVI;
@@ -1777,8 +2229,8 @@
     for (i = 0; i < list.length; i++) {
       var v = list[i];
       v.crashCd -= dt; v.dentCd -= dt;
-      if (v.driver === 'player') readPlayerInput(v, dt);
-      else if (!v.driver && !v.dead) { v.control.throttle = 0; v.control.steer = 0; v.control.brake = 0.6; v.control.handbrake = false; }
+      if (v.driver === 'player') { if (v.spec.heli) readHeliInput(v, dt); else readPlayerInput(v, dt); }
+      else if (!v.driver && !v.dead) { v.control.lift = 0; v.control.throttle = 0; v.control.steer = 0; v.control.brake = 0.6; v.control.handbrake = false; }
     }
     for (var s = 0; s < sub; s++) {
       for (var a = 0; a < list.length; a++) step(list[a], sdt);
@@ -1834,6 +2286,38 @@
     updateDebris(dt);
   }
 
+  // v8.4: one-time showcase seeding (no world.js changes): 2 jet-skis in the Neon Marina basin, 1 parked helicopter on open flat ground near the spawn
+  var seeded = false;
+  function segDist(px, pz, ax, az, bx, bz) {
+    var dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz, t = l2 > 0 ? clamp(((px - ax) * dx + (pz - az) * dz) / l2, 0, 1) : 0;
+    var ex = ax + dx * t - px, ez = az + dz * t - pz; return Math.sqrt(ex * ex + ez * ez);
+  }
+  function nearRoad(x, z, d) {
+    var roads = Game.world && Game.world.roads; if (!roads) return false;
+    for (var i = 0; i < roads.length; i++) { var l = roads[i]; if (!l || !l.length) continue; for (var j = 0; j < l.length; j++) { var a = l[j], b = l[(j + 1) % l.length]; if (a && b && segDist(x, z, a.x, a.z, b.x, b.z) < d) return true; } }
+    return false;
+  }
+  function seedWorld() {
+    var W = Game.world; if (!W || !W.spawnPoints) return;
+    seeded = true;
+    try {
+      var mb = W.spawnPoints.marinaBoats || [], n = 0, i, r, a;
+      for (i = 0; i < mb.length && n < 2; i++) {
+        var done = false;
+        for (r = 0; r < 24 && !done; r += 6) for (a = 0; a < 8 && !done; a++) {
+          var x = mb[i].x + cos(a * 0.785) * r, z = mb[i].z + sin(a * 0.785) * r;
+          if (waterAt(x, z) && waterAt(x + 3, z) && waterAt(x - 3, z) && waterAt(x, z + 3) && waterAt(x, z - 3) && !worldCollide(x, z, 2.5)) { var jv = spawn('jetski', x, z, mb[i].yaw || 0, {}); jv.seeded = true; n++; done = true; }
+        }
+      }
+      var sp = W.spawnPoints.player || { x: 0, z: 0 }, found = false;
+      for (r = 30; r < 220 && !found; r += 10) for (a = 0; a < 20 && !found; a++) {
+        var hx = sp.x + cos(a * 0.314) * r, hz = sp.z + sin(a * 0.314) * r;
+        if (waterAt(hx, hz) || worldCollide(hx, hz, 9) || nearRoad(hx, hz, 14) || abs(groundAt(hx, hz)) > 0.3) continue;
+        var hv = spawn('helicopter', hx, hz, a * 0.314, {}); hv.seeded = true; found = true;
+      }
+    } catch (e) { console.error('[vehicle] seed', e); }
+  }
+
   function init(game) {
     if (!Game.state.vehicles) Game.state.vehicles = [];
     initAll();
@@ -1869,7 +2353,9 @@
         if (info.steerG) info.steerG.rotation.y = -st * 0.45;
         if (s.bike) { lean += (ln - lean) * min(1, dt * 8); bg.rotation.z = lean; }
         else if (s.boat) { bg.position.y = sin(t * 2 + ph) * 0.06 * (0.3 + min(1, abs(sp) / 15)); bg.rotation.x = sin(t * 1.6 + ph) * 0.02 - min(0.08, abs(sp) * 0.003); bg.rotation.z = sin(t * 1.3 + ph * 2) * 0.03; }
+        else if (s.heli) { bg.rotation.x = clamp(sp * 0.0042, -0.1, 0.2); bg.rotation.z = clamp(-st * sp * 0.004, -0.24, 0.24); }
         else { bg.rotation.z = clamp(-st * sp * 0.0025, -0.06, 0.06); }
+        if (info.rotorG) { info.rotorG.rotation.y += dt * 34; if (info.tailG) info.tailG.rotation.x += dt * 55; }
       },
       setShadows: function (on) { for (var i = 0; i < info.casters.length; i++) info.casters[i].castShadow = !!on; },
       dispose: function () {
@@ -1899,6 +2385,7 @@
     honk: honk,
     isBoat: isBoat,
     isBike: isBike,
+    isHeli: function (type) { return !!(SPECS[type] && SPECS[type].heli); },
     types: Object.keys(SPECS),
     specs: SPECS
   };

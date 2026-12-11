@@ -27,7 +27,7 @@
   var V4 = { storyOn: false, suspended: false, selfEmit: false };
   var FF = ',"Microsoft JhengHei","PingFang TC","Noto Sans TC",sans-serif';
   var WPN_ZH = { fists: '拳頭', fist: '拳頭', pistol: '手槍', smg: '衝鋒槍', shotgun: '霰彈槍', vehicle: '撞擊', explosion: '爆炸' };
-  var VEH_ZH = { sedan: '轎車', sports: '跑車', suv: '休旅車', truck: '卡車', police: '警車', muscle: '肌肉車', van: '廂型車', bike: '重機', motorcycle: '重機', boat: '快艇', convertible: '敞篷車' };
+  var VEH_ZH = { sedan: '轎車', sports: '跑車', suv: '休旅車', truck: '卡車', police: '警車', muscle: '肌肉車', van: '廂型車', bike: '重機', motorcycle: '重機', boat: '快艇', convertible: '敞篷車', taxi: '計程車', bus: '巴士', pickup: '皮卡', limo: '加長禮車', ambulance: '救護車', supercar: '超跑', monster: '怪獸卡車', atv: '沙灘車', jetski: '水上摩托車', icecream: '冰淇淋車', helicopter: '直升機' };
   function wpnZh(w) { if (!w) return ''; var id = String(w.id || '').toLowerCase(); return WPN_ZH[id] || w.name || w.id || ''; }
   function zoneZh(z) { return (z && (z.nameZh || z.name || z.id)) || ''; }
   function hasCJK(t) { return /[\u3400-\u9fff]/.test(String(t || '')); }
@@ -589,7 +589,7 @@
       var cands = [], px = p && p.pos ? p.pos.x : 0, pz = p && p.pos ? p.pos.z : 0, vs = s.vehicles || [];
       for (var i = 0; i < vs.length; i++) {
         var v = vs[i];
-        if (!v || v.dead || v.isCop || v.driver === 'player' || !v.pos || v.type === 'police' || v.type === 'boat') continue;
+        if (!v || v.dead || v.isCop || v.driver === 'player' || !v.pos || v.type === 'police' || v.type === 'boat' || v.type === 'jetski' || v.type === 'helicopter') continue;
         var dx = v.pos.x - px, dz = v.pos.z - pz, d2 = dx * dx + dz * dz;
         if (d2 > 25 * 25 && d2 < 220 * 220) cands.push(v);
       }
@@ -3446,7 +3446,7 @@
   };
 
   /* ---- 叫車 / 外送 ---- */
-  var RIDES = [['計程車', 'sedan', 60], ['跑車', 'sports', 300], ['休旅車', 'suv', 180], ['機車', 'motorbike', 90], ['卡車', 'truck', 150]];
+  var RIDES = [['計程車', 'taxi', 60], ['跑車', 'sports', 300], ['休旅車', 'suv', 180], ['機車', 'motorbike', 90], ['卡車', 'truck', 150], ['皮卡', 'pickup', 140], ['加長禮車', 'limo', 400], ['超跑', 'supercar', 900], ['怪獸卡車', 'monster', 700], ['沙灘車', 'atv', 120]];
   var FOODS = [['零食組（零食 ×2）', 'snack', 2, 25], ['飲料組（能量飲料 ×2）', 'drink', 2, 14], ['急救包外送', 'medkit', 1, 70]];
   function clearSpotNear(p, yaw) {
     var w = G.world;

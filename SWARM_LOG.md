@@ -205,3 +205,9 @@ WASD 移動／開車、Shift 衝刺、Space 跳躍／手煞車、滑鼠視角、
 
 ### v8.3 咖啡廳店面（總指揮自己完成）
 `world.js` 新增海灘飯店一樓咖啡廳「霓虹咖啡館」（`cafe_beach`，招牌圖集補 2 格維持偶數列），讓 v8.1 已做好的咖啡廳室內模板能進入。實機驗證：可進出、1 店員＋2 顧客、櫃檯 Y 開店面板、繪製呼叫 12、無錯誤。
+
+## v8.4 載具擴充
+- vehicle.js／audio.js／ai.js(車種權重)：新增 taxi、bus、pickup、limo、ambulance、supercar、monster、atv、jetski、icecream，以及玩家可駕駛直升機 helicopter（W/S 前後、A/D 偏航、Space 升、Shift 降）。
+- 近距離 20 輛混合車繪製呼叫 281（舊車同條件 279）；車輛 LOD 距離 48→34m。
+- ui.js：載具中文名、叫車 App 增加新車。
+- 測試全過（net_client 76、net 53、room_relay 56、world 兩支）。尚未做兩台 Chrome 多人實測。

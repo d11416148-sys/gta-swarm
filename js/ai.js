@@ -2733,7 +2733,7 @@
 
   // ---------- AI traffic ----------
   var traffic = [];
-  var CAR_TYPES = ['sedan', 'sedan', 'sports', 'suv', 'truck'];
+  var CAR_TYPES = ['sedan', 'sedan', 'sports', 'suv', 'truck', 'pickup', 'pickup'];
   function pickCarType() {
     var r = Math.random(), t;
     if (r < 0.1 && hasType('motorbike')) t = 'motorbike';
@@ -2741,6 +2741,12 @@
     else if (r < 0.3 && hasType('muscle')) t = 'muscle';
     else if (r < 0.38 && hasType('van')) t = 'van';
     else if (r < 0.43 && hasType('taxi')) t = 'taxi';
+    else if (r < 0.46 && hasType('bus')) t = 'bus';
+    else if (r < 0.48 && hasType('limo')) t = 'limo';
+    else if (r < 0.495 && hasType('ambulance')) t = 'ambulance';
+    else if (r < 0.51 && hasType('supercar')) t = 'supercar';
+    else if (r < 0.52 && hasType('icecream')) t = 'icecream';
+    else if (r < 0.525 && hasType('monster')) t = 'monster';
     else t = pick(CAR_TYPES);
     if (isBoatType(t) || t === 'police') t = 'sedan';
     return t;
