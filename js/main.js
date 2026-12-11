@@ -23,7 +23,7 @@
 
   G.addMoney = function (n) { G.state.player.money = Math.max(0, G.state.player.money + n); G.emit('moneyChanged', { money: G.state.player.money }); };
   G.damagePlayer = function (n, src) {
-    var p = G.state.player; if (!p.alive || !G.state.running) return;
+    var p = G.state.player; if (!p.alive || !G.state.running || G.state.cutscene) return;  // v8.2: 過場無敵
     var hpPart = G.absorbDamage ? G.absorbDamage(n) : n;
     if (!(hpPart >= 0)) hpPart = n;
     p.hp = Math.max(0, p.hp - hpPart);
@@ -43,6 +43,7 @@
   G.state.helis = G.state.helis || [];
   G.pause = function (p) {
     p = !!p; if (G.state.paused === p || !G.state.running) return;
+    if (p && G.state.cutscene) return;   // v8.2: 過場中不可開暫停選單
     G.state.paused = p; G.emit('pause', { paused: p });
     if (p && document.exitPointerLock) try { document.exitPointerLock(); } catch (e) {}
   };
@@ -106,7 +107,7 @@
 
   // v4: requestPointerLock() returns a promise in newer browsers; a refused lock is harmless
   window.addEventListener('unhandledrejection', function (e) { if (e.reason && /pointer ?lock/i.test(String(e.reason.message || e.reason))) e.preventDefault(); });
-  var ORDER = ['world', 'vehicle', 'player', 'ai', 'story', 'net', 'ui', 'audio'];
+  var ORDER = ['cutscene', 'world', 'vehicle', 'player', 'ai', 'story', 'net', 'ui', 'audio'];
   G.state.timeScale = 1;          // v4: weapon wheel slow-motion etc.
   G.state.search = null; G.state.objective = G.state.objective || null;
   G.state.story = G.state.story || { activeMission: null };
@@ -176,12 +177,15 @@
     var rawDt = Math.min(0.05, (now - last) / 1000); last = now;
     var ts = G.state.timeScale; if (!(ts > 0 && ts <= 1)) ts = 1;
     var dt = rawDt * ts; G.state.rawDt = rawDt;
-    if (G.state.running && !G.state.paused) G.state.time += dt;
+    if (G.state.running && !G.state.paused && !G.state.cutscene) G.state.time += dt;
     ORDER.forEach(function (n) {
       if (G.state.paused && n !== 'ui') return;
+      // v8.2: 過場期間只更新 world、cutscene、ui、audio（AI／交通／警察／計時器／通緝凍結）
+      if (G.state.cutscene && n !== 'cutscene' && n !== 'world' && n !== 'ui' && n !== 'audio') return;
       var m = G.modules[n];
-      if (m && m.update) { try { m.update(dt, G); } catch (e) { if (!m._err) { m._err = 1; console.error('[main] update ' + n, e); } } }
+      if (m && m.update) { try { m.update(n === 'cutscene' ? rawDt : dt, G); } catch (e) { if (!m._err) { m._err = 1; console.error('[main] update ' + n, e); } } }
     });
+    try { if (G.cutscene && G.cutscene.late) G.cutscene.late(rawDt); } catch (e) {}
     try { FX.update(rawDt); } catch (e) {}
     G.input.mouseDX = 0; G.input.mouseDY = 0;
     renderer.render(scene, camera);

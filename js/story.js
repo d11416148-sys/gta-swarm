@@ -33,7 +33,7 @@
   /* ------------------------------------------------------------------ state */
   var story = {
     completed: [], activeMission: null, lockSwitch: false, failed: null, lastChar: 'lucia',
-    outfits: { lucia: 1, jason: 1 }, storyComplete: false
+    outfits: { lucia: 1, jason: 1 }, storyComplete: false, seenCutscenes: []
   };
   var stats = { missionsDone: 0, robberies: 0, kills: 0, distanceDriven: 0, timePlayed: 0, wantedMax: 0 };
 
@@ -383,6 +383,57 @@
     feed(title + (text ? ' - ' + text : ''));
   }
 
+  /* ------------------------------------------------------------------ v8.2 cutscenes */
+  // 契約為準、容錯：Game.cutscene 缺少／連線中／室內／設定關閉 -> playCut 回傳 false，呼叫端沿用舊字幕流程。
+  var cut = { busy: false, token: 0, startMs: 0, fin: null, openPending: false };
+  function cutAvail() {
+    var c = G.cutscene, st = S();
+    if (!c || typeof c.play !== 'function' || typeof c.forMission !== 'function') return false;
+    if (G.settings && G.settings.cutscenes === false) return false;
+    if (st.net && st.net.status === 'online') return false;
+    if (inInterior()) return false;
+    if (st.cutscene || (typeof c.isPlaying === 'function' && c.isPlaying())) return false;
+    return true;
+  }
+  function seenKey(id, phase) { return id + ':' + phase; }
+  function seenCut(key) { return !!(story.seenCutscenes && story.seenCutscenes.indexOf(key) >= 0); }
+  function markSeen(key) {
+    if (!story.seenCutscenes) story.seenCutscenes = [];
+    if (story.seenCutscenes.indexOf(key) < 0) story.seenCutscenes.push(key);
+  }
+  // 回傳 true = 過場已接手（done(res) 會在結束／跳過時呼叫一次）；false = 未播，呼叫端自行走舊流程。
+  function playCut(id, phase, lines, done) {
+    if (!cutAvail()) return false;
+    var script = null;
+    try { script = G.cutscene.forMission(id, phase, lines || []); } catch (e) { script = null; }
+    if (!script) return false;
+    var key = seenKey(id, phase), seen = seenCut(key), my = ++cut.token, finished = false;
+    function fin(res) {
+      if (finished) return; finished = true;
+      if (cut.token === my) { cut.busy = false; cut.fin = null; }
+      res = res || {};
+      if (!res.refused) markSeen(key);
+      try { done(res); } catch (e) { if (window.console) console.error('[story cutscene]', e); }
+    }
+    cut.busy = true; cut.fin = fin; cut.startMs = Date.now();
+    // 清掉殘留字幕，避免與過場字幕重複
+    dlgQueue.length = 0; dlgT = 0;
+    if (S().storyDialogue) { S().storyDialogue = null; emit('storyDialogue', { speaker: '', speakerName: '', text: '', clear: true }); }
+    var pr;
+    try { pr = G.cutscene.play(script, { id: id, phase: phase, seen: seen, instantSkip: seen }); }
+    catch (e) { cut.busy = false; cut.fin = null; if (window.console) console.error('[story cutscene]', e); return false; }
+    if (pr && typeof pr.then === 'function') pr.then(fin, function () { fin({ error: true }); });
+    else if (pr === false) { cut.busy = false; cut.fin = null; return false; }
+    else fin({});
+    return true;
+  }
+  // play 沒有真正開始（Cinema 沒設狀態也沒在播）太久時的保險，避免任務永遠卡住
+  function cutWatchdog() {
+    if (!cut.busy || !cut.fin) return;
+    var c = G.cutscene, playing = (c && typeof c.isPlaying === 'function' && c.isPlaying()) || S().cutscene;
+    if (!playing && Date.now() - cut.startMs > 2500) cut.fin({ stale: true });
+  }
+
   /* ------------------------------------------------------------------ missions */
   // Each step: {label, type, pos(ctx)->{x,z}|null, r, enter(ctx), check(ctx,dt)->bool, info(ctx)->string, fail(ctx)->reason|null}
   function reach(r, needFoot) { return function (c) { var t = c.target; if (!t) return true; return (!needFoot || onFoot()) && d2(P().pos.x, P().pos.z, t.x, t.z) < r * r; }; }
@@ -579,10 +630,10 @@
   function nextMission() { for (var i = 0; i < MISSIONS.length; i++) if (story.completed.indexOf(MISSIONS[i].id) < 0) return MISSIONS[i]; return null; }
   function isAvailable(m) { return m && (story.completed.indexOf(m.id) >= 0 || nextMission() === m); }
 
-  function switchTo(id) {
+  function switchTo(id, instant) {
     var pl = G.player; if (!pl) return false;
     var fns = ['switchCharacter', 'switchTo', 'setCharacter'];
-    for (var i = 0; i < fns.length; i++) if (typeof pl[fns[i]] === 'function') { try { pl[fns[i]](id, { force: true }); return true; } catch (e) {} }
+    for (var i = 0; i < fns.length; i++) if (typeof pl[fns[i]] === 'function') { try { pl[fns[i]](id, instant ? { force: true, instant: true } : { force: true }); return true; } catch (e) {} }
     return false;
   }
 
@@ -595,16 +646,25 @@
     if (!isAvailable(m)) { feed('「' + m.title + '」尚未解鎖'); return false; }
     if (wanted() > 0) { feed('先甩掉警察才能接任務'); return false; }
     if (P().alive === false) return false;
-    if (m.contact && curChar() !== m.contact && G.player && G.player.characters) switchTo(m.contact);
+    if (cut.busy) return false;
+    if (m.contact && curChar() !== m.contact && G.player && G.player.characters) switchTo(m.contact, !!(G.cutscene && !(G.settings && G.settings.cutscenes === false)));
     pendingFail = null; story.failed = null; retryUntil = 0;
-    run = { def: m, step: -1, data: {}, target: null, t: 0, started: now() };
+    var r = run = { def: m, step: -1, data: {}, target: null, t: 0, started: now(), cutPending: false };
     story.activeMission = m.id; story.lockSwitch = true; story.allowSwitch = false;
     S().mission = { id: m.id, title: m.title, steps: m.steps.map(function (s) { return { label: s.label, done: false }; }), current: 0, info: '' };
-    banner(m.title, '任務開始', '#ff4fa3');
     dlgQueue.length = 0; dlgT = 0;
-    say(m.intro || []);
-    emit('missionStarted', { id: m.id, title: m.title });
-    advance();
+    // 過場結束（或跳過）後才開始任務計時與第一步；沒過場則沿用舊字幕流程
+    function begin(played) {
+      if (run !== r) return;
+      r.cutPending = false; r.started = now();
+      banner(m.title, '任務開始', '#ff4fa3');
+      if (!played) say(m.intro || []);
+      emit('missionStarted', { id: m.id, title: m.title });
+      if (pendingFail) return; // 過場中死亡／被捕：交給 updateMission 結算失敗
+      advance();
+    }
+    r.cutPending = true;
+    if (!playCut(m.id, 'intro', m.intro || [], function (res) { begin(!(res.refused || res.error || res.stale)); })) { r.cutPending = false; begin(false); }
     return true;
   }
   function advance() {
@@ -632,19 +692,23 @@
     if (story.completed.indexOf(m.id) < 0) story.completed.push(m.id);
     stats.missionsDone++;
     addMoney(reward);
-    say(m.outro || []);
-    banner('任務完成', m.title + '  +$' + reward, '#ffd23c');
-    emit('missionComplete', { reward: reward, id: m.id, title: m.title, story: true });
-    var who = m.contact === 'jason' ? 'jason' : 'lucia';
-    post(who, pick(['又是平凡的一天，又搞定一件「' + m.title + '」。#索拉拉生活', '今天的事不能說。但我可以確認進行得非常順利。#' + m.id.replace(/_/g, ''),
-      '顯化。執行。「' + m.title + '」完成。#蜂群']), 'mission');
-    if (m.id === 'finale' && !story.storyComplete) {
-      story.storyComplete = true;
-      emit('storyComplete', {});
-      post('news', '有人目擊兩名神秘人物在日出時乘船離去。警方本週第九次表示「無可奉告」。', 'finale');
-      banner('索拉拉蜂群', '故事完結 - 感謝遊玩', '#ff4fa3');
+    // 結尾過場播完才結算橫幅／獎勵訊息（finale 的結尾即「全劇終」）；沒過場則沿用舊字幕流程
+    function settle(played) {
+      if (!played) say(m.outro || []);
+      banner('任務完成', m.title + '  +$' + reward, '#ffd23c');
+      emit('missionComplete', { reward: reward, id: m.id, title: m.title, story: true });
+      var who = m.contact === 'jason' ? 'jason' : 'lucia';
+      post(who, pick(['又是平凡的一天，又搞定一件「' + m.title + '」。#索拉拉生活', '今天的事不能說。但我可以確認進行得非常順利。#' + m.id.replace(/_/g, ''),
+        '顯化。執行。「' + m.title + '」完成。#蜂群']), 'mission');
+      if (m.id === 'finale' && !story.storyComplete) {
+        story.storyComplete = true;
+        emit('storyComplete', {});
+        post('news', '有人目擊兩名神秘人物在日出時乘船離去。警方本週第九次表示「無可奉告」。', 'finale');
+        banner('索拉拉蜂群', '故事完結 - 感謝遊玩', '#ff4fa3');
+      }
+      save(true);
     }
-    save(true);
+    if (!playCut(m.id, 'outro', m.outro || [], function (res) { settle(!(res.refused || res.error || res.stale)); })) settle(false);
   }
   function failMission(reason) {
     if (!run) return;
@@ -664,6 +728,7 @@
   function updateMission(dt) {
     if (!run) return;
     if (pendingFail) { var r = pendingFail; pendingFail = null; failMission(r); return; }
+    if (run.cutPending || cut.busy || S().cutscene) return; // 過場中不計時、不判失敗
     var st = run.def.steps[run.step]; if (!st) return;
     run.t += dt;
     var f = (st.fail && st.fail(run)) || (run.def.fail && run.def.fail(run));
@@ -812,6 +877,7 @@
     var ls = storage(); if (!ls) return false;
     var data = {
       v: 1, savedAt: Date.now(), money: P().money || 0, completed: story.completed.slice(), storyComplete: story.storyComplete,
+      seenCutscenes: (story.seenCutscenes || []).slice(),
       current: curChar(), outfits: outfitsSnapshot(), stats: JSON.parse(JSON.stringify(stats)), timeOfDay: S().timeOfDay,
       v7: { shards: Object.keys(V7.shards).filter(function (k) { return V7.shards[k]; }), bounty: V7.bounty, armor: P().armor || 0 }, v8: v8Save()
     };
@@ -830,6 +896,7 @@
     P().money = Math.max(0, d.money | 0); emit('moneyChanged', { money: P().money });
     story.completed = (d.completed || []).filter(function (id) { return !!BY_ID[id]; });
     story.storyComplete = !!d.storyComplete;
+    story.seenCutscenes = Array.isArray(d.seenCutscenes) ? d.seenCutscenes.filter(function (x) { return typeof x === 'string'; }) : [];
     if (d.outfits) for (var k in d.outfits) story.outfits[k] = d.outfits[k];
     if (d.stats) for (var s in stats) if (typeof d.stats[s] === 'number') stats[s] = d.stats[s];
     if (d.current) story.lastChar = d.current;
@@ -853,7 +920,7 @@
   function reset() {
     var ls = storage(); if (ls) try { ls.removeItem(SAVE_KEY); } catch (e) {}
     if (run) cleanupRun(false);
-    story.completed = []; story.storyComplete = false; story.failed = null; loaded = null;
+    story.completed = []; story.storyComplete = false; story.failed = null; loaded = null; story.seenCutscenes = [];
     story.outfits = { lucia: 1, jason: 1 };
     for (var s in stats) stats[s] = 0;
     V7.shards = {}; V7.bounty = null; genBounty(); v8Reset();
@@ -917,7 +984,7 @@
       if (run && run.def.steps[run.step] && run.def.steps[run.step].type === 'switch') run.data.switched = true;
       if (!run && Math.random() < 0.35) { var dr = pick(DRAMA); post(dr[0], dr[1], 'drama'); }
     });
-    G.on('start', function () { applyLoadedToPlayer(); });
+    G.on('start', function () { applyLoadedToPlayer(); cut.openPending = !loaded; });
   }
   function updateStats(dt) {
     var st = S(); if (st.running === false) return;
@@ -2212,6 +2279,14 @@
     if (worldCheckT <= 0) { worldCheckT = 2; buildShops(); buildHouses(); }
     if (st.running === false) { st.interactPrompt = null; return; }
     if (!P() || !P().pos) return;
+    cutWatchdog();
+    // 新遊戲開場過場（讀檔不播）
+    if (cut.openPending && !cut.busy && !st.cutscene) {
+      cut.openPending = false;
+      if (!run && !ACT && !inInterior() && !seenCut(seenKey('opening', 'intro'))) playCut('opening', 'intro', [], function () {});
+    }
+    // 過場期間凍結：不跑計時、通緝、任務、字幕
+    if (cut.busy || st.cutscene) { st.interactPrompt = null; return; }
     updateStats(dt);
     updateClerks(dt);
     updateGang(dt);

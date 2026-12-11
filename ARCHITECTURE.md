@@ -272,3 +272,17 @@ Ownership：World = js/world.js（+ main.js 如需）；Chars = js/ai.js；Syste
 - 存檔：不得把「在室內」存進存檔；讀檔一律從門口外開始（`Game.state.interior=null`）。多人：進入室內時對 net 的位置廣播維持門口外座標（呼叫 `Game.net`既有 API 或直接把 Game.state.player.pos 暫存門口——請 Systems 於進入時把 `Game.state.player.netPos` 設為門口座標並回報給總指揮，net.js 不由三人修改）。
 - 地圖／小地圖：室內時小地圖顯示「室內」字樣並隱藏城市（或顯示簡單室內平面圖）。
 驗證：每個代理自己用無頭 Chrome／本機伺服器（PORT 分別用 8121/8122/8123，用完自己停）；`node --check js/*.js`；`tests/*.js` 全過；進出 ≥ 20 次無洩漏（draw calls、geometry、記憶體穩定）、室內繪製呼叫 ≤ 80 總計、室外繪製呼叫回復到進入前。
+
+# v8.2 ADDENDUM — 劇情過場動畫（Cinema / Story 兩個代理）
+目標：像 GTA 的任務開場／結尾過場：黑邊（letterbox）電影運鏡、角色近景、字幕對白（說話者中文名＋台詞）、淡入淡出，可跳過。純程序化，無外部資源，全繁體中文。只在單人模式播放（連線中直接略過）。
+Ownership：**Cinema** = 新檔 `js/cutscene.js`（另可改 `index.html` 加一行 `<script src="js/cutscene.js"></script>`（放在 story.js 之後、room.js 之前）、`js/main.js` 的更新順序與暫停邏輯）；**Story** = `js/story.js`（必要時 `js/ui.js` 隱藏重複字幕）。不得改其他檔案。
+**Cutscene API（Cinema 實作，`Game.cutscene`）**
+- `play(script, opts)` → Promise（結束時 resolve `{skipped}`）；`isPlaying()`；`skip()`（空白鍵／Enter／點擊「跳過」按鈕，需按住或二次確認避免誤觸，顯示「按 空白鍵 跳過」提示）；`forMission(id, phase)` → 該任務 `phase`（'intro'|'outro'）的預設腳本或 null（Cinema 內含 8 個主線任務各自的開場與結尾、新遊戲開場、全劇終結尾腳本；任務 id 與台詞見 story.js 的 MISSIONS／各 `intro`、`outro`；Cinema 可讀 `Game.story` 取任務資料，但台詞以 story.js 為準，不得在 cutscene.js 另寫會和任務台詞衝突的對白，請用 `lines` 參數傳入）；`forMission(id, phase, lines)` 的 lines 為 `[['Luna','台詞'],...]`，說話者顯示名用既有中文名（露娜／傑斯，見 `speakerName` 規則）。
+- script 格式：`{ id, skippable:true, shots:[ { dur:秒, cam:{ from:{pos:[x,y,z]|ref, look:[x,y,z]|ref, fov}, to:{...}, ease:'inout' } | { orbit:{ target:ref, radius, height, startAngle, speed, fov } }, lines:[[speaker,text,秒?]], fade:'in'|'out'|'none', focus:'lucia'|'jason'|null } ] }`；ref 可為 `'player'|'contact'|'vehicle'|{x,z}|[x,y,z]|'house:<id>'|'zone:<id>'`（Cinema 解析，找不到則退回玩家）。
+- 事件：`cutsceneStart {id}`、`cutsceneEnd {id, skipped}`；狀態 `Game.state.cutscene = true/false`。
+- 播放期間凍結玩法：玩家輸入忽略、AI／交通／警察／計時器／通緝／任務計時暫停（建議由 main.js 在 `Game.state.cutscene` 為真時只更新 world、cutscene、ui、audio；玩家模型照常渲染並可播放簡單姿勢），玩家無敵；結束時鏡頭平滑回到遊戲鏡頭（0.5 秒內補間），還原輸入。畫面：上下黑邊淡入、HUD 隱藏、字幕置於下黑邊上方；說話角色名稱以色彩區分。需處理：暫停選單／手機在過場中不可開；室內場景中不播（略過）；玩家死亡／逮捕時中止。
+**Story 整合（Story 實作，story.js）**
+- 新遊戲開始：播 `Game.cutscene.forMission('opening','intro')`（開場運鏡＋標題字卡「索拉拉」），結束後再給玩家控制。
+- 每個主線任務：開始時以 `Game.cutscene.forMission(id,'intro', m.intro)` 播放開場，過場結束後才開始任務計時與第一步；任務完成時以 `forMission(id,'outro', m.outro)` 播放結尾，播完才結算獎勵橫幅。支線／活動不播。全劇終播 `forMission('finale','outro')`。
+- `Game.cutscene` 不存在、連線中、在室內、或使用者在設定關閉（`Game.settings.cutscenes === false`）→ 完全沿用舊的字幕流程，不得壞。過場期間不要再把同一批台詞送進 `storyDialogue`（避免重複字幕），跳過時直接進入任務。存檔：新增 `seenCutscenes`（id 陣列）；已看過的任務再重玩（重新開始／再挑戰）預設仍播但可立即跳過；讀檔不重播。ui.js 暫停選單加「過場動畫：開／關」切換（Systems 檔案，由 Story 代理處理）。
+驗證：兩代理都要在本機伺服器＋瀏覽器窗格實測（Cinema 用 PORT 8141、Story 用 PORT 8142，用完自己停；窗格背景時 rAF 被節流，請手動呼叫各模組 update 與 renderer.render 驅動，勿在 renderer.render 外包 wrapper 讀 info）：`node --check js/*.js`、`tests/*.js` 全過、播放→跳過→播放 20 次無洩漏、結束後繪製呼叫回復、各主線過場至少截圖一張。

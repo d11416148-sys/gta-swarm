@@ -359,6 +359,9 @@
     $('h2', null, '', box, '暫停');
     var bRes = $('button', null, 'ui-pbtn', box, '繼續遊戲');
     el.gfxBtn = $('button', null, 'ui-pbtn alt', box, '畫質：高');
+    el.cutBtn = $('button', null, 'ui-pbtn alt', box, '過場動畫：開');
+    el.cutBtn.addEventListener('click', function () { toggleCutscenes(); });
+    loadCutscenePref(); syncCut();
     el.pnote = $('div', null, 'ui-pnote', box, '暫停只影響你自己（連線中）');
     el.pRoom = $('div', 'ui-proom', 'ui-proom', box);
     $('span', null, 'pr-l', el.pRoom, '房號');
@@ -389,9 +392,23 @@
     var q = (G.settings && G.settings.quality) || 'high';
     if (el.gfxBtn) el.gfxBtn.textContent = '畫質：' + ((G.qualityNames && G.qualityNames[q]) || (q === 'high' ? '高' : '低'));
   }
+  // v8.2: 過場動畫開關（Game.settings.cutscenes；false 代表關閉，存 localStorage）
+  var CUT_KEY = 'gta_swarm_cutscenes';
+  function cutsceneOn() { return !(G.settings && G.settings.cutscenes === false); }
+  function loadCutscenePref() {
+    try { if (G.settings && window.localStorage && window.localStorage.getItem(CUT_KEY) === '0') G.settings.cutscenes = false; } catch (e) { }
+  }
+  function toggleCutscenes() {
+    if (!G.settings) return;
+    G.settings.cutscenes = !cutsceneOn();
+    try { window.localStorage.setItem(CUT_KEY, G.settings.cutscenes ? '1' : '0'); } catch (e) { }
+    syncCut();
+    if (G.emit) G.emit('settingsChanged', G.settings);
+  }
+  function syncCut() { if (el.cutBtn) el.cutBtn.textContent = '過場動畫：' + (cutsceneOn() ? '開' : '關'); }
   function lockPointer() { try { var c = G.renderer && G.renderer.domElement; if (c && c.requestPointerLock) c.requestPointerLock(); } catch (e) { } }
   function resume() { if (G.pause) G.pause(false); lockPointer(); }
-  function showPause(on) { if (el.pause) el.pause.classList.toggle('on', !!on); if (on) { syncGfx(); syncNetPause(); } }
+  function showPause(on) { if (el.pause) el.pause.classList.toggle('on', !!on); if (on) { syncGfx(); syncCut(); syncNetPause(); } }
 
   function refreshBest() { if (el.best) el.best.textContent = best > 0 ? '最高現金：$' + fmt(best) : '尚無紀錄，快來創一個吧！'; }
   function refreshMenu() {
@@ -1687,6 +1704,7 @@
       h += '<div class="ph-sec">顯示</div>';
       h += '<div class="ph-item ph-set" data-k="q"><span>畫質</span><em class="tg ' + (q2 === 'low' ? '' : 'on') + '">' + ((G.qualityNames && G.qualityNames[q2]) || (q2 === 'high' ? '高' : '低')) + '</em></div>';
       h += '<div class="ph-item ph-set" data-k="h"><span>操作提示</span><em class="tg ' + (PH.hintHidden ? '' : 'on') + '">' + (PH.hintHidden ? '關' : '開') + '</em></div>';
+      h += '<div class="ph-item ph-set" data-k="c"><span>過場動畫</span><em class="tg ' + (cutsceneOn() ? 'on' : '') + '">' + (cutsceneOn() ? '開' : '關') + '</em></div>';
       h += '<div class="ph-sec">音訊</div>';
       h += '<div class="ph-item ph-set" data-k="m"><span>音樂</span><em class="tg ' + (mm ? '' : 'on') + '">' + (mm ? '靜音' : '開') + '</em></div>';
       h += '<div class="ph-sec">遊戲</div>';
@@ -1733,6 +1751,7 @@
     else if (PH.view === 'settings') {
       var k = it.getAttribute('data-k');
       if (k === 'q') toggleQuality();
+      else if (k === 'c') toggleCutscenes();
       else if (k === 'm') { var m = !musicMuted(); PH.musicMuted = m; if (G.audio && typeof G.audio.setMusicMuted === 'function') { try { G.audio.setMusicMuted(m); } catch (e) { } } }
       else if (k === 'h') { PH.hintHidden = !PH.hintHidden; el.hint.style.display = PH.hintHidden ? 'none' : ''; }
       else if (k === 'r') { location.reload(); return; }
