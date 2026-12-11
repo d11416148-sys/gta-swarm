@@ -168,7 +168,8 @@
     { id: 'ammu_port', type: 'gun', name: 'Ammu-Swarm', nameZh: 'Ammu-Swarm 槍械行', cx: 0, cz: -300, sx: -1, sz: 1, sign: 16 },
     { id: 'gas_palmgrove', type: 'gas', name: 'Gas-N-Go Palm Grove', nameZh: 'Gas-N-Go 加油站', cx: 100, cz: 300, sx: -1, sz: -1, sign: 18, gas: true },
     { id: 'gas_port', type: 'gas', name: 'Gas-N-Go Port', nameZh: 'Gas-N-Go 加油站', cx: -300, cz: -300, sx: 1, sz: 1, sign: 18, gas: true },
-    { id: 'gas_sawgrass', type: 'gas', name: 'Gas-N-Go Sawgrass Wetlands', nameZh: 'Gas-N-Go 加油站', cx: -300, cz: 200, sx: -1, sz: -1, sign: 18, gas: true }
+    { id: 'gas_sawgrass', type: 'gas', name: 'Gas-N-Go Sawgrass Wetlands', nameZh: 'Gas-N-Go 加油站', cx: -300, cz: 200, sx: -1, sz: -1, sign: 18, gas: true },
+    { id: 'bank_downtown', type: 'bank', name: 'Swarm Bank', nameZh: '索拉拉銀行', cx: 0, cz: 0, sx: 1, sz: 1, sign: 0 }   // v8.6 可搶的銀行
   ];
   function quadRect(cx, cz, sx, sz) {
     return { x0: sx > 0 ? cx + 1 : cx - 34, x1: sx > 0 ? cx + 34 : cx - 1, z0: sz > 0 ? cz + 1 : cz - 34, z1: sz > 0 ? cz + 34 : cz - 1 };
@@ -460,6 +461,7 @@
     for (var k = 0; k < 34; k++) {
       var px = rr(330, 368), pz = rr(-335, 440);
       if (Math.abs(pz - PIER_Z) < 9) continue;
+      if (px > 342 && px < 380 && pz > -126 && pz < 70) px = 331 + (px - 342) * 0.1; // v8.6: keep the airfield clear (same rnd draws)
       palms.push({ x: px, z: pz, s: rr(0.85, 1.35), r: rnd() * 6.28 });
       addCollider(px - 0.4, px + 0.4, pz - 0.4, pz + 0.4, 7, 'tree');
     }
@@ -1867,6 +1869,17 @@
     for (tt = -360; tt < 445; tt += 2.4) mark.flat(310, tt, 318, tt + 0.08, 0.075, hex(0xc99a8a));
     base.flat(318, -360, 326, 445, 0.09, cBoard);
     for (tt = -360; tt < 445; tt += 0.9) mark.flat(318, tt, 326, tt + 0.06, 0.1, hex(0x6a4a30));
+    // v8.6 airfield on the quiet sand strip: runway x 360..376 (z -122..66, collider-free), apron + 2 parking stalls; vehicle.js parks the planes at world.airport.spots
+    (function () {
+      var cA = hex(0x3b3b40), cAp = hex(0x4a4a4e), ax0 = 360, ax1 = 376, az0 = -122, az1 = 66, kk, zz;
+      mark.flat(ax0, az0, ax1, az1, 0.112, cA); mark.flat(347, -96, ax0, -56, 0.108, cAp);
+      mark.flat(ax0 + 0.5, az0, ax0 + 0.9, az1, 0.116, cW); mark.flat(ax1 - 0.9, az0, ax1 - 0.5, az1, 0.116, cW);
+      for (zz = az0 + 14; zz < az1 - 20; zz += 14) mark.flat(367.75, zz, 368.25, zz + 7, 0.116, cW);
+      for (kk = 0; kk < 7; kk++) { mark.flat(ax0 + 1.2 + kk * 2.1, az0 + 2, ax0 + 2 + kk * 2.1, az0 + 10, 0.116, cW); mark.flat(ax0 + 1.2 + kk * 2.1, az1 - 10, ax0 + 2 + kk * 2.1, az1 - 2, 0.116, cW); }
+      for (kk = 0; kk < 4; kk++) { mark.flat(349, -96 + kk * 13 - 0.1, ax0, -96 + kk * 13 + 0.1, 0.115, cY); }
+      mark.flat(349, -90.1, ax0 + 8, -89.9, 0.115, cY); mark.flat(349, -77.1, ax0 + 8, -76.9, 0.115, cY); mark.flat(349, -63.1, ax0 + 8, -62.9, 0.115, cY);
+      world.airport = { runway: { x0: ax0, x1: ax1, z0: az0, z1: az1, cx: (ax0 + ax1) / 2, cz: (az0 + az1) / 2, yaw: 0 }, spots: [{ x: 354, z: -90, yaw: Math.PI / 2 }, { x: 354, z: -77, yaw: Math.PI / 2 }], jetSpot: { x: 353, z: -63, yaw: Math.PI / 2 } };
+    })();
     base.flat(260, 360, 310, 368, 0.06, cSw);
     base.flat(300, -368, SHORE_X, -360, 0.06, cQuay);
     flatW(base, -345, -425, 300, -411, 0.06, cQuay);
@@ -2454,7 +2467,7 @@
     var UMB = [0xff4d6d, 0xffd23f, 0x2ec4b6, 0xff8a3d, 0x4d9de0, 0xf2f2f2, 0xff7ad9];
     for (zi = 0; zi < 70; zi++) {
       var ux = dr(330, 372), uz = dr(-330, 440);
-      if (Math.abs(uz - PIER_Z) < 10 || collide(ux, uz, 1.6)) continue;
+      if (Math.abs(uz - PIER_Z) < 10 || collide(ux, uz, 1.6) || (ux > 343 && uz > -126 && uz < 70)) continue;
       var uc = hex(UMB[Math.floor(drnd() * UMB.length)]);
       zb.cyl(ux, 0.0, uz, 0.05, 2.3, 5, hex(0xe8e8e8));
       zb.cyl(ux, 2.0, uz, 1.5, 0.5, 8, uc, 0.05);
@@ -2529,7 +2542,7 @@
       tuft(dxx, dzz, dr(0.5, 1.1), [0.62, 0.66, 0.3]);
     }
     for (zi = 0; zi < 26; zi++) { var dx2 = dr(318, 336), dz2 = dr(-330, 436); if (Math.abs(dz2 - PIER_Z) > 10 && okSpot(dx2, dz2, 2)) bush(dx2, dz2, dr(0.6, 1.0), [0.3, 0.45, 0.2]); }
-    for (zi = 0; zi < 16; zi++) { var dx3 = dr(340, SHORE_X - 8), dz3 = dr(-330, 436); if (okSpot(dx3, dz3, 2)) rock(dx3, dz3, dr(0.3, 0.8), 0); }
+    for (zi = 0; zi < 16; zi++) { var dx3 = dr(340, SHORE_X - 8), dz3 = dr(-330, 436); if (okSpot(dx3, dz3, 2) && !(dx3 > 343 && dz3 > -126 && dz3 < 70)) rock(dx3, dz3, dr(0.3, 0.8), 0); }
     // park + lawn areas to the north: shrubs and flower patches
     for (zi = 0; zi < 70; zi++) {
       var fx = dr(-300, 300), fz = dr(362, 440);
@@ -2592,7 +2605,7 @@
     var LCOL = [0xff6a8a, 0x4ac8e8, 0xffd23f, 0x7ae0a0, 0xffffff];
     for (i = 0; i < 34; i++) {   // beach loungers
       var lxx = dr(331, 366), lzz = dr(-330, 436);
-      if (Math.abs(lzz - PIER_Z) < 10 || collide(lxx, lzz, 1.6) || isReserved(lxx, lzz, 3)) continue;
+      if (Math.abs(lzz - PIER_Z) < 10 || collide(lxx, lzz, 1.6) || isReserved(lxx, lzz, 3) || (lxx > 343 && lzz > -126 && lzz < 70)) continue;
       var lcl = hex(LCOL[i % LCOL.length]), lyw = dr(-0.2, 0.2), lc = Math.cos(lyw), ls = Math.sin(lyw);
       function lp(a2, b2) { return [lxx + a2 * lc - b2 * ls, lzz + a2 * ls + b2 * lc]; }
       var q0 = lp(-0.35, -1.0), q1 = lp(0.35, -1.0), q2 = lp(0.35, 0.5), q3 = lp(-0.35, 0.5), q4 = lp(-0.35, 1.0), q5 = lp(0.35, 1.0);
@@ -3281,7 +3294,7 @@
   var IZ = 3000, IX0 = -300, IDX = 50;
   var IKD = {
     convenience: { W: 14, D: 10, H: 3.4 }, gas: { W: 12, D: 9, H: 3.4 }, gun: { W: 12, D: 9, H: 3.6 },
-    clothes: { W: 14, D: 10, H: 3.6 }, cafe: { W: 12, D: 9, H: 3.5 }, safehouse: { W: 14, D: 10, H: 3.0 }
+    clothes: { W: 14, D: 10, H: 3.6 }, cafe: { W: 12, D: 9, H: 3.5 }, safehouse: { W: 14, D: 10, H: 3.0 }, bank: { W: 16, D: 11, H: 3.8 }
   };
   var INT = { list: [], byId: {}, cur: null, root: null, hid: [], cols: [], q: [], t: 0, M: null, pm: null, tv: null, lights: [], flick: [] };
   (function genInteriors() {
@@ -3301,6 +3314,7 @@
       else if (kind === 'gun') { r.counter = L(0, -1.4, Math.PI); r.clerk = L(0, -3.5, 0); r.customers = [L(-3.5, 1.0, 0), L(3.5, 1.0, 0)]; }
       else if (kind === 'clothes') { r.counter = L(4.0, 1.4, Math.PI / 2); r.clerk = L(6.05, 1.4, -Math.PI / 2); r.wardrobe = L(2.0, -3.4, Math.PI); r.customers = [L(-3, 2.5, 0), L(-0.5, -1.8, 0), L(3, -0.5, 0)]; }
       else if (kind === 'cafe') { r.counter = L(0, -1.8, Math.PI); r.clerk = L(0, -3.8, 0); r.customers = [L(-4.2, 1.6, 0), L(4.2, 1.6, 0)]; }
+      else if (kind === 'bank') { r.counter = L(0, -1.5, Math.PI); r.clerk = L(0, -3.0, 0); r.vault = L(5.2, -3.7, 0); r.guard = L(-5.8, 2.4, Math.PI / 2); r.customers = [L(-2.5, 1.2, 0), L(2.5, 0.6, 0), L(-4.5, 0.4, 0)]; }
       else { r.bed = L(3.6, -3.2, Math.PI / 2); r.wardrobe = L(-5.2, -3.8, -Math.PI / 2); }
       INT.list.push(r); INT.byId[id] = r;
     }
@@ -3786,6 +3800,58 @@
     var ex = IB.dec.add(128, 40, function (g, w, h) { g.fillStyle = '#0a5a2a'; g.fillRect(0, 0, w, h); plainText(g, '出口 EXIT', w / 2, h / 2, 22, '#e8ffe8'); }); dec(ex, 'z', -1, hd, 0, 2.6, 0.7, 0.22, 1);
   }
 
+  // ---------- bank (v8.6) ----------
+  function buildBank(rec) {
+    var M = IB.M, E = IB.E, W = IB.W, D = IB.Dp, hw = W / 2, hd = D / 2, H = IB.H, zB = -hd, i, x;
+    shell({
+      floorCell: 1, floorCol: [0.88, 0.86, 0.82], floorTile: 2, ceilCol: [0.95, 0.94, 0.9], backdrop: 'city',
+      wall: { lowH: 1.2, lowCell: 5, lowCol: [0.2, 0.3, 0.44], upCell: 5, upCol: [0.93, 0.92, 0.88], tile: 1.5 }, base: [0.13, 0.17, 0.24],
+      south: [{ a0: -0.9, a1: 0.9, y0: 0, y1: 2.4 }, { a0: -hw + 1.2, a1: -2.2, y0: 0.9, y1: 2.7 }, { a0: 2.2, a1: hw - 1.2, y0: 0.9, y1: 2.7 }]
+    });
+    for (i = -1; i <= 1; i++) { ceilLight(i * 4.6, -1.2, 1.4, 0.24); ceilLight(i * 4.6, 2.6, 1.4, 0.24); }
+    addLight(-3.5, 3.2, 1.0, 0xfff2dc, 1.0, 16); addLight(3.5, 3.2, -1.0, 0xfff2dc, 0.9, 16); addLight(5.2, 2.6, -3.5, 0xdfe8ff, 0.7, 9);
+    // teller counter: long marble desk, glass partitions with three teller windows; west end closed, east end is the walkway to the vault
+    counterBox(-hw + 0.06, zB + 3.0, 4.6, zB + 3.6, 1.1, [0.16, 0.24, 0.36], [0.86, 0.86, 0.9], 5);
+    for (i = 0; i < 3; i++) {
+      var tx = -3.2 + i * 3.2, a0 = tx - 1.35, a1 = tx + 1.35;
+      plane(IB.G, 'z', 1, zB + 3.0, a0, a1, 1.1, 2.1, 0, [1, 1, 1], 1, 1); plane(IB.G, 'z', -1, zB + 3.0, a0, a1, 1.1, 2.1, 0, [1, 1, 1], 1, 1);
+      bx(M, a0 - 0.03, 1.1, zB + 2.96, a0 + 0.03, 2.15, zB + 3.04, [0.6, 0.62, 0.66]); bx(M, a1 - 0.03, 1.1, zB + 2.96, a1 + 0.03, 2.15, zB + 3.04, [0.6, 0.62, 0.66]);
+      bx(M, a0, 2.1, zB + 2.96, a1, 2.18, zB + 3.04, [0.6, 0.62, 0.66]);
+      register(tx, 1.1, zB + 3.3, Math.PI);
+      bx(E, tx - 0.4, 2.3, zB + 3.0, tx + 0.4, 2.42, zB + 3.04, [0.3, 0.85, 1], 0, 0, 'S');   // "window open" lamp
+    }
+    // back wall: bank sign + deposit lockers
+    var sg = IB.dec.add(512, 128, function (g, w, h) { paintNeonSign(g, w, h, '索拉拉銀行', '#5ad1ff', 'SWARM BANK  •  ESTABLISHED 1974'); });
+    dec(sg, 'z', 1, zB + 0.05, -2.4, 3.0, 4.6, 1.15, 1);
+    for (i = 0; i < 6; i++) bx(M, -7.5 + i * 0.7, 0, zB + 0.02, -7.5 + i * 0.7 + 0.64, 2.0, zB + 0.42, [0.5, 0.52, 0.56], 12, 1, 'SEWT');
+    colB(-7.5, zB, -3.3, zB + 0.45, 2.0, 'prop');
+    // vault: steel casing, big round door with wheel, red/green lamp
+    var vx = 5.2, vy = 1.45, vz = zB;
+    bx(M, vx - 1.9, 0, vz, vx + 1.9, 3.1, vz + 0.55, [0.34, 0.36, 0.4], 12, 1, 'SWET');
+    tube(M, vx, vy, vz + 0.55, vx, vy, vz + 0.8, 1.45, 1.45, 28, [0.5, 0.53, 0.58], true, true);
+    tube(M, vx, vy, vz + 0.8, vx, vy, vz + 0.86, 1.15, 1.15, 28, [0.36, 0.38, 0.42], true, true);
+    tube(M, vx, vy, vz + 0.86, vx, vy, vz + 1.06, 0.3, 0.3, 14, [0.85, 0.7, 0.25], true, true);
+    bx(M, vx - 0.8, vy - 0.05, vz + 0.9, vx + 0.8, vy + 0.05, vz + 0.98, [0.85, 0.7, 0.25]); bx(M, vx - 0.05, vy - 0.8, vz + 0.9, vx + 0.05, vy + 0.8, vz + 0.98, [0.85, 0.7, 0.25]);
+    for (i = 0; i < 10; i++) { var va = i / 10 * 6.2832; sphere(M, vx + Math.cos(va) * 1.3, vy + Math.sin(va) * 1.3, vz + 0.88, 0.07, 0.07, 0.07, [0.7, 0.72, 0.78], 6, 4); }
+    bx(E, vx - 0.35, 3.2, vz + 0.02, vx + 0.35, 3.34, vz + 0.1, [1, 0.2, 0.15], 0, 0, 'S');
+    var vs = IB.dec.add(256, 64, function (g, w, h) { g.fillStyle = '#10161f'; g.fillRect(0, 0, w, h); glowText(g, '金庫 VAULT', w / 2, h / 2, 30, '#ffd24a'); });
+    dec(vs, 'z', 1, vz + 0.56, vx, 2.95, 1.7, 0.42, 1);
+    colB(vx - 1.9, vz, vx + 1.9, vz + 1.05, 3.1, 'prop');
+    // lobby: pillars, benches, writing desk, ATMs, plants, rope line, rug
+    for (i = 0; i < 2; i++) { x = -2.8 - i * 3.4; vtube(M, x, 0, 0.3, 0.34, 0.3, 0.14, 16, [0.5, 0.5, 0.54]); vtube(M, x, 0.14, 0.3, 0.26, 0.24, H - 0.34, 20, [0.9, 0.88, 0.84]); vtube(M, x, H - 0.2, 0.3, 0.34, 0.34, 0.2, 16, [0.5, 0.5, 0.54]); colB(x - 0.34, -0.04, x + 0.34, 0.64, H, 'prop'); }
+    rug(-1.5, 2.2, 5.2, 2.6, '#1e2c44', '#c8a24a', 0.9);
+    bx(M, -7.4, 0, 1.6, -6.6, 0.46, 3.4, [0.3, 0.2, 0.14], 14, 1, 'NSEWT'); colB(-7.4, 1.6, -6.6, 3.4, 0.9, 'prop');   // bench
+    bx(M, -3.9, 0.78, 2.8, -2.7, 0.84, 3.7, [0.45, 0.3, 0.2], 14, 1, 'NSEWT'); for (i = 0; i < 4; i++) bx(M, -3.9 + (i % 2) * 1.12, 0, 2.8 + (i >> 1) * 0.84, -3.82 + (i % 2) * 1.12, 0.78, 2.88 + (i >> 1) * 0.84, [0.3, 0.2, 0.14]);
+    colB(-3.9, 2.8, -2.7, 3.7, 1.2, 'prop');
+    for (i = 0; i < 2; i++) { var az = 1.2 + i * 1.2; bx(M, hw - 0.7, 0, az, hw - 0.05, 1.5, az + 0.8, [0.2, 0.24, 0.3], 12, 1, 'NSEWT'); plane(E, 'x', -1, hw - 0.71, az + 0.15, az + 0.65, 0.95, 1.35, 0, [0.3, 0.8, 1], 1, 1); colB(hw - 0.7, az, hw - 0.05, az + 0.8, 1.5, 'prop'); }
+    plant(-hw + 0.7, hd - 0.8, 1.3); plant(hw - 0.8, -1.2, 1.2); plant(-hw + 0.7, 0.6, 1.1);
+    for (i = 0; i < 3; i++) { var rx = 2.0 + i * 1.2; vtube(M, rx, 0, 2.2, 0.05, 0.04, 0.9, 8, [0.85, 0.7, 0.25]); if (i) tube(M, rx - 1.2, 0.82, 2.2, rx, 0.82, 2.2, 0.018, 0.018, 6, [0.7, 0.1, 0.12], true, true); }
+    var pal = [['#4d79ff', '#4dd0ff', '存款優惠', '年利率 1.8%'], ['#7bd88f', '#2a9d8f', '房屋貸款', '最低 2.1% 起']];
+    for (i = 0; i < 2; i++) { var pp = pal[i], pr = IB.dec.add(128, 192, (function (a, bb2, h, s) { return function (g, w, hh) { paintPoster(g, w, hh, a, bb2, h, s); }; })(pp[0], pp[1], pp[2], pp[3])); dec(pr, 'x', -1, hw, 0.3 + i * 1.6, 2.2, 0.6, 0.85, 0.95); }
+    var cam = IB.dec.add(192, 64, function (g, w, h) { paintNeonSign(g, w, h, '24H 監視中', '#ff4d6d'); }); dec(cam, 'z', -1, hd, 0, 2.7, 1.0, 0.33, 1);
+    var ex = IB.dec.add(128, 40, function (g, w, h) { g.fillStyle = '#0a5a2a'; g.fillRect(0, 0, w, h); plainText(g, '出口 EXIT', w / 2, h / 2, 22, '#e8ffe8'); }); dec(ex, 'z', -1, hd, 0, 2.6, 0.7, 0.22, 1);
+  }
+
   // ---------- gun shop ----------
   function rifle(x, y, z, col, wood, len) {
     var M = IB.M; len = len || 1;
@@ -4095,6 +4161,7 @@
       case 'clothes': buildClothes(rec); break;
       case 'cafe': buildCafe(rec); break;
       case 'safehouse': buildHome(rec); break;
+      case 'bank': buildBank(rec); break;
       default: buildMart(rec);
     }
     var root = new THREE.Group(); root.position.set(IB.cx, 0, IB.cz); root.name = 'interior_' + rec.id;
@@ -4148,7 +4215,7 @@
   }
   var ILOOK = {
     convenience: [0xf4f0e8, 0x8a8478, 1.15], gas: [0xf4f0e8, 0x8a8478, 1.15], gun: [0xdfe2ea, 0x6a6a72, 1.0],
-    clothes: [0xfff0e6, 0x8a7a70, 1.15], cafe: [0xffe0c0, 0x7a6048, 1.05], safehouse: [0xfff0e0, 0x7a6e64, 1.2]
+    clothes: [0xfff0e6, 0x8a7a70, 1.15], cafe: [0xffe0c0, 0x7a6048, 1.05], safehouse: [0xfff0e0, 0x7a6e64, 1.2], bank: [0xf4f2ea, 0x7a7870, 1.15]
   };
   function applyInteriorLook() {
     var sc = Game.scene, lk = ILOOK[INT.rec.kind] || ILOOK.convenience;

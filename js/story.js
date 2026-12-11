@@ -17,6 +17,7 @@
   function now() { return S().time || 0; }
   function onFoot() { var p = P(); return p && !p.vehicle && p.alive !== false; }
   function wanted() { return (P() && P().wanted) || 0; }
+  G.on('shopRobbed', function (d) { try { if (d && d.ok && run && run.def && run.def.id === 'corner_store' && run.data && run.data.shop && (d.kind === 'convenience' || d.kind === 'gas')) run.data.robbed = true; } catch (e) { } });
   function setWanted(l) { if (G.setWanted) G.setWanted(l); else P().wanted = l; }
   function addMoney(n) { if (G.addMoney) G.addMoney(n); else P().money = Math.max(0, (P().money || 0) + n); }
   function curChar() {
@@ -35,7 +36,7 @@
     completed: [], activeMission: null, lockSwitch: false, failed: null, lastChar: 'lucia',
     outfits: { lucia: 1, jason: 1 }, storyComplete: false, seenCutscenes: []
   };
-  var stats = { missionsDone: 0, robberies: 0, kills: 0, distanceDriven: 0, timePlayed: 0, wantedMax: 0 };
+  var stats = { missionsDone: 0, robberies: 0, kills: 0, distanceDriven: 0, timePlayed: 0, wantedMax: 0, bankHeists: 0 };
 
   /* ------------------------------------------------------------------ world helpers */
   function roadPointNear(x, z, minD) {
@@ -509,7 +510,7 @@
         { label: '把它送到買家的碼頭', type: 'deliver', r: 12,
           enter: function (c) {
             var from = c.data.mv ? c.data.mv.pos : P().pos, dst = null;
-            if (isBoatVeh(c.data.mv)) dst = waterIn('swamp') || waterIn('beach') || openWaterFar(from.x, from.z, 140);
+            if (isBoatVeh(c.data.mv)) dst = waterIn('beach', from.x, from.z) || openWaterFar(from.x, from.z, 140);
             if (!dst) { var q = roadPointNear(from.x - 160, from.z + 60, 0); dst = { x: q.x, z: q.z }; }
             c.data.dst = dst;
           },
@@ -566,7 +567,7 @@
         { label: '把照片帶給露娜', type: 'goto', r: 3, pos: function () { return houseFor('lucia').door; }, check: reach(3, true), info: distInfo,
           enter: function () { say([['Jace', '拍到了。沒人多看我一眼。']]); } }
       ],
-      fail: function (c) { return c.step <= 1 && wanted() > 0 ? '你引起了銀行的注意' : null; } },
+      fail: function (c) { var bp = c.data.bank || (c.data.bank = bankPos()), pq = P() && P().pos; return c.step <= 1 && wanted() > 0 && pq && bp && Math.hypot(pq.x - bp.x, pq.z - bp.z) < 60 ? '你引起了銀行的注意' : null; } },
     { id: 'big_score', title: '大案子', contact: 'lucia', reward: 5000, switchMission: true,
       intro: [['Luna', '人馬在倉庫集合。傑斯開車，我負責講話。'], ['Jace', '妳總是在講話。'], ['Luna', '而且每次都有用。']],
       outro: [['Jace', '我們辦到了。我們真的辦到了。'], ['Luna', '別大聲說出來。永遠別。']],
@@ -879,7 +880,8 @@
       v: 1, savedAt: Date.now(), money: P().money || 0, completed: story.completed.slice(), storyComplete: story.storyComplete,
       seenCutscenes: (story.seenCutscenes || []).slice(),
       current: curChar(), outfits: outfitsSnapshot(), stats: JSON.parse(JSON.stringify(stats)), timeOfDay: S().timeOfDay,
-      v7: { shards: Object.keys(V7.shards).filter(function (k) { return V7.shards[k]; }), bounty: V7.bounty, armor: P().armor || 0 }, v8: v8Save()
+      v7: { shards: Object.keys(V7.shards).filter(function (k) { return V7.shards[k]; }), bounty: V7.bounty, armor: P().armor || 0 }, v8: v8Save(),
+      bank: { cd: BK.cd }
     };
     try { ls.setItem(SAVE_KEY, JSON.stringify(data)); } catch (e) { return false; }
     emit('gameSaved', { data: data, silent: !!silent });
@@ -907,6 +909,7 @@
       if (typeof d.v7.armor === 'number') { P().armor = Math.max(0, Math.min(MAX_ARMOR, d.v7.armor)); }
     }
     v8Load(d.v8);
+    bkLoad(d.bank);
     loaded = d;
     emit('gameLoaded', { data: d });
     return true;
@@ -923,7 +926,7 @@
     story.completed = []; story.storyComplete = false; story.failed = null; loaded = null; story.seenCutscenes = [];
     story.outfits = { lucia: 1, jason: 1 };
     for (var s in stats) stats[s] = 0;
-    V7.shards = {}; V7.bounty = null; genBounty(); v8Reset();
+    V7.shards = {}; V7.bounty = null; genBounty(); v8Reset(); bkReset();
     emit('gameReset', {});
     return true;
   }
@@ -1916,7 +1919,7 @@
     var pp = pPos(), orbs = [], geo = new THREE.SphereGeometry(0.55, 12, 10), mat = new THREE.MeshBasicMaterial({ color: 0x35f4ff, transparent: true, opacity: 0.9, fog: false });
     for (var i = 0; i < 8; i++) {
       var ang = i / 8 * 6.283 + rand(-0.3, 0.3), rr = rand(18, 48), x = pp.x + Math.sin(ang) * rr, z = pp.z + Math.cos(ang) * rr;
-      if (blocked(x, z, 1)) { var sp = openSpot(x, z, 1); x = sp.x; z = sp.z; }
+      for (var tr = 0; tr < 40 && (blocked(x, z, 1.4) || isWater(x, z)); tr++) { var ang2 = rand(0, 6.283), rr2 = rand(14, 48); x = pp.x + Math.sin(ang2) * rr2; z = pp.z + Math.cos(ang2) * rr2; }
       var y = gh(x, z) + (i % 2 ? 2.1 : 1.0), m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); G.scene.add(m); orbs.push({ m: m, x: x, y: y, z: z, got: false });
     }
     v8Act(def, 'parkour', { limit: 80, left: 80, orbs: orbs, upd: updParkour,
@@ -2131,7 +2134,7 @@
     var id = itCurId(); if (!id) return null;
     var it = itById(id); if (!it) return null;
     var pp = P().pos, z = { it: it, y: null, exit: false }, bd = IT_Y_R * IT_Y_R;
-    var cand = [['counter', it.counter], ['wardrobe', it.wardrobe], ['bed', it.bed]];
+    var cand = [['counter', it.kind === 'bank' ? null : it.counter], ['wardrobe', it.wardrobe], ['bed', it.bed], ['vault', it.vault]];
     for (var i = 0; i < cand.length; i++) { var c = cand[i][1]; if (!c) continue; var dd = d2(pp.x, pp.z, c.x, c.z); if (dd < bd) { bd = dd; z.y = cand[i][0]; } }
     if (it.exit && d2(pp.x, pp.z, it.exit.x, it.exit.z) < IT_EXIT_R * IT_EXIT_R) z.exit = true;
     return z;
@@ -2209,6 +2212,7 @@
     if (z.y === 'counter') return itOpenCounter(it) || true;
     if (z.y === 'wardrobe') return itOpenWardrobe(it) || true;
     if (z.y === 'bed') return itSleep(it) || true;
+    if (z.y === 'vault') return bkVaultUse(it) || true;
     return false;
   }
   function interiorPrompt() {
@@ -2217,6 +2221,7 @@
     if (z.y === 'counter') parts.push('購物 - ' + nm);
     else if (z.y === 'wardrobe') parts.push(it.kind === 'clothes' ? '試衣間（試穿免費）' : '衣櫃：換衣服');
     else if (z.y === 'bed') parts.push('睡覺並存檔');
+    else if (z.y === 'vault') parts.push(bkVaultPrompt());
     if (z.y) { var t = parts[0]; if (z.exit) t += '  |  F  離開'; return { key: 'Y', text: t }; }
     if (z.exit) return { key: 'F', text: '離開：' + nm };
     return null;
@@ -2255,6 +2260,197 @@
     return { key: 'F', text: '按 F 進入：' + itName(it) + (isHouse ? '  |  G  存檔' : '') };
   }
 
+  /* ================================================================== v8.6: 搶銀行（自由模式） ==================================================================
+     流程：進入銀行 → 持槍瞄準 0.8 秒／開槍／對行員選「搶劫」→ 警報＋2★ → 金庫按 Y 站著撬 8 秒（被打斷／受傷／移動就重置）
+           → 錢袋 $8,000–20,000，通緝升 3★ → 逃離並甩掉通緝才入帳（被擊倒／逮捕會掉一半）。
+     同一間銀行冷卻：3 個遊戲日或現實 10 分鐘（先到者）。冷卻存在 story.bank.cd，缺值＝從未搶過。 */
+  var BK_CRACK_T = 8, BK_CD_REAL = 600000, BK_CD_GAME = 720, BK_STAR3_T = 25;
+  var BK = { phase: 'idle', id: null, t: 0, vaultT: 0, cracking: false, bag: 0, hpHurt: false, cx: 0, cz: 0, aimT: 0, alarmT: 0, reactT: 0,
+    star3: false, copsPending: false, cdMsgT: 0, refund: 0, cd: {} };
+  function bkRec() { var id = itCurId(), it = id ? itById(id) : null; return (it && it.kind === 'bank') ? it : null; }
+  function bkCool(id) {
+    var c = BK.cd[id]; if (!c || typeof c.t !== 'number') return 0;
+    var rem = Math.min(BK_CD_REAL, BK_CD_REAL - (Date.now() - c.t)), gt = S().time || 0;
+    if (typeof c.g === 'number' && gt >= c.g) rem = Math.min(rem, (BK_CD_GAME - (gt - c.g)) * 1000);
+    return Math.max(0, rem);
+  }
+  function bkLoad(b) {
+    BK.cd = {};
+    if (b && b.cd && typeof b.cd === 'object') for (var k in b.cd) { var c = b.cd[k]; if (c && typeof c.t === 'number' && isFinite(c.t)) BK.cd[k] = { t: c.t, g: typeof c.g === 'number' ? c.g : null }; }
+  }
+  function bkEnd() {
+    BK.phase = 'idle'; BK.id = null; BK.t = 0; BK.vaultT = 0; BK.cracking = false; BK.bag = 0; BK.aimT = 0; BK.reactT = 0; BK.alarmT = 0; BK.star3 = false; BK.copsPending = false;
+    var st = S(); if (st.robbery && st.robbery.heist) st.robbery = null; st.bankHeist = null;
+  }
+  function bkReset() { BK.cd = {}; BK.refund = 0; bkEnd(); }
+  function bkArmedAim() {
+    var w = G.player && G.player.weapon;
+    return aimingNow() && !!(w && w.id && !/^fist/.test(String(w.id)) && !w.melee);
+  }
+  function bkNpcs() { return (G.ai && G.ai.interiorNpcs) || []; }
+  function bkGuard() { var l = bkNpcs(); for (var i = 0; i < l.length; i++) if (l[i] && l[i].role === 'guard') return l[i]; return null; }
+  function bkReact(first) {
+    var l = bkNpcs();
+    for (var i = 0; i < l.length; i++) {
+      var p = l[i]; if (!p || !p.alive) continue;
+      if (p.role === 'guard') { if (first) p.gAlert = Math.max(p.gAlert || 0, 20); continue; }
+      if (p.state !== 'cower' || !(p.cowerT > 4)) { p.state = 'cower'; p.cowerT = 9; }
+      p.handsUp = p.role === 'clerk';
+    }
+  }
+  function bkLos(a, b) {
+    var w = G.world; if (!w || !w.collide) return true;
+    for (var i = 1; i < 8; i++) { var t = i / 8; if (w.collide(a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t, 0.1)) return false; }
+    return true;
+  }
+  function bkMinutes(ms) { return Math.max(1, Math.ceil(ms / 60000)); }
+  function bkStart(id, how) {
+    var it = itById(id); if (!it || it.kind !== 'bank') return { ok: false, line: '……' };
+    if (BK.phase !== 'idle') return { ok: true, line: '通通別動！錢在金庫，我、我不敢開！' };
+    var cd = bkCool(id);
+    if (cd > 0) {
+      var lines = ['金庫剛被搶空，今天真的沒錢了……（約 ' + bkMinutes(cd) + ' 分鐘後才會補錢）'];
+      if (!BK.cdMsgT || now() - BK.cdMsgT > 6) { BK.cdMsgT = now(); feed('這間銀行剛被搶過，金庫還是空的（冷卻中，約 ' + bkMinutes(cd) + ' 分鐘）'); }
+      return { ok: false, line: lines[0] };
+    }
+    BK.phase = 'alarm'; BK.id = id; BK.t = 0; BK.vaultT = 0; BK.cracking = false; BK.bag = 0; BK.star3 = false; BK.copsPending = false; BK.reactT = 1.5; BK.alarmT = 0;
+    BK.cd[id] = { t: Date.now(), g: S().time || 0 };
+    bkReact(true);
+    if (wanted() < 2) setWanted(2);
+    emit('robberyAlarm', { pos: P().pos });
+    banner('銀行搶案！', '警報響了——衝進金庫按 Y 撬開它', '#ff4d6d');
+    feed('行員：「趴下！通通趴下！」');
+    post('news', '快訊：索拉拉銀行發生持槍搶案，警方正趕往現場，疑犯仍在行內，請民眾遠離。', 'robbery');
+    emit('bankRobberyStarted', { id: id, how: how || 'aim' });
+    return { ok: true, line: '別、別開槍！金庫在後面，我不敢開——你自己想辦法！' };
+  }
+  function bkVaultUse(it) {
+    if (BK.cracking) return true;
+    if (BK.phase === 'idle') {
+      var cd = bkCool(it.id);
+      feed(cd > 0 ? '金庫剛被清空，還在補錢（約 ' + bkMinutes(cd) + ' 分鐘）' : '金庫鎖得死死的——先持槍威嚇行員，警報響了才有機會撬開');
+      return true;
+    }
+    if (BK.bag > 0 || BK.phase !== 'alarm') { feed('金庫已經被你搬空了，快逃！'); return true; }
+    if (!onFoot()) return true;
+    BK.cracking = true; BK.vaultT = 0; BK.hpHurt = false; BK.cx = P().pos.x; BK.cz = P().pos.z;
+    feed('開始撬金庫——站著別動 ' + BK_CRACK_T + ' 秒！');
+    return true;
+  }
+  function bkVaultPrompt() {
+    if (BK.cracking) return '撬金庫中… 站著別動（' + Math.round(BK.vaultT / BK_CRACK_T * 100) + '%）';
+    if (BK.phase === 'alarm' && !BK.bag) return '站著撬開金庫（' + BK_CRACK_T + ' 秒，被打斷要重來）';
+    if (BK.phase === 'escape') return '金庫已搬空——快逃！';
+    var it = bkRec(); return (it && bkCool(it.id) > 0) ? '金庫補錢中（冷卻）' : '金庫（先威嚇行員才能撬）';
+  }
+  function bkCrackFail(why) {
+    BK.cracking = false; BK.vaultT = 0; var st = S(); if (st.robbery && st.robbery.heist) st.robbery = null;
+    feed(why + '——撬鎖被打斷，到金庫前按 Y 重新開始');
+  }
+  function bkLoot() {
+    BK.cracking = false; BK.vaultT = 0; BK.phase = 'escape'; BK.bag = Math.round(rand(8000, 20000) / 100) * 100;
+    if (wanted() < 3) setWanted(3);
+    var st = S(); if (st.robbery && st.robbery.heist) st.robbery = null;
+    banner('金庫打開了！', '錢袋 $' + BK.bag + '——逃離警方，甩掉通緝才能入帳', '#ffd23c');
+    emit('bankVaultOpened', { id: BK.id, amount: BK.bag });
+  }
+  function bkSpawnCops() {
+    var it = BK.id ? itById(BK.id) : null, ai = G.ai, w = G.world; if (!it || !it.doorOutside || !ai || !ai.spawnCop) return;
+    var n = Math.min(8, 3 + Math.floor(BK.t / 10)), k = 0, tries = 0, d = it.doorOutside;
+    while (k < n && tries < 80) {
+      tries++;
+      var a = rand(0, 6.283), r = rand(7, 14), x = d.x + Math.sin(a) * r, z = d.z + Math.cos(a) * r;
+      if (w && ((w.collide && w.collide(x, z, 0.6)) || (w.isWater && w.isWater(x, z)))) continue;
+      try { ai.spawnCop(x, z, wanted() >= 3 && Math.random() < 0.25); k++; } catch (e) { break; }
+    }
+    if (k) feed('警察包圍了銀行！');
+  }
+  function bkSettle() {
+    if (BK.bag > 0) {
+      var amt = BK.bag;
+      addMoney(amt); stats.robberies++; stats.bankHeists++; addRep(-10, '搶銀行');
+      emit('cash', { amount: amt, source: 'bank_heist' });
+      emit('bankHeistComplete', { id: BK.id, amount: amt });
+      banner('搶銀行成功！', '$' + amt + ' 已入帳', '#4be3a0');
+      post('jason', '剛看到新聞說有人把索拉拉銀行的金庫搬空了。我什麼都沒說，也請妳什麼都別說。', 'heist');
+    } else feed('你逃出了銀行——這次什麼也沒撈到');
+    bkEnd();
+  }
+  function bkDown() {
+    if (BK.phase === 'idle') return;
+    if (BK.bag > 0) {
+      var half = Math.floor(BK.bag / 2 / 10) * 10, pp = P().pos;
+      if (!inInterior() && half > 0 && G.ai && G.ai.dropCash) { for (var i = 0; i < 4; i++) G.ai.dropCash(pp.x + rand(-1.6, 1.6), pp.z + rand(-1.6, 1.6), Math.round(half / 4 / 10) * 10); }
+      BK.refund = BK.bag - half;
+      feed('錢袋被打散了，掉了 $' + half + (BK.refund ? '，醒來時只剩 $' + BK.refund : ''));
+    }
+    bkEnd();
+  }
+  function bkHook() {
+    if (!G.on) return;
+    G.on('playerDied', bkDown);
+    G.on('busted', bkDown);
+    G.on('playerRespawn', function () { if (BK.refund > 0) { addMoney(BK.refund); BK.refund = 0; } });
+    G.on('interiorExit', function () { if (BK.phase !== 'idle') { BK.cracking = false; BK.copsPending = true; var st = S(); if (st.robbery && st.robbery.heist) st.robbery = null; } });
+    G.on('playerHurt', function () { if (BK.cracking) BK.hpHurt = true; });
+    G.on('gameLoaded', bkEnd);
+    G.on('shoot', function (d) {
+      var it = bkRec(); if (!it || BK.phase !== 'idle' || !d || d.fromAI || !d.weapon || /^(fist|bat|knife|crowbar|machete)/.test(String(d.weapon))) return;
+      bkStart(it.id, 'shoot');
+    });
+  }
+  function bkGuardUpdate(dt) {
+    var g = bkGuard(); if (!g || !g.alive) return;
+    var pp = P().pos, dx = pp.x - g.pos.x, dz = pp.z - g.pos.z, dist = Math.sqrt(dx * dx + dz * dz);
+    if (g.gAlert > 0) g.gAlert -= dt;
+    var threat = BK.phase !== 'idle' || g.gAlert > 0 || (onFoot() && dist < 14 && bkArmedAim());
+    if (!threat || P().alive === false) { if (g.state === 'hostile') { g.state = 'walk'; g.aiming = false; } return; }
+    g.state = 'hostile'; g.aiming = true; g.handsUp = false; g.yaw = Math.atan2(dx, dz);
+    if (typeof g.shotT !== 'number') g.shotT = 0.9;
+    g.shotT -= dt;
+    if (g.shotT <= 0 && dist < 18 && onFoot() && bkLos(g.pos, pp)) {
+      g.shotT = rand(0.9, 1.5);
+      emit('shoot', { pos: g.pos, dir: null, weapon: 'pistol', source: 'ped', fromAI: true });
+      if (Math.random() < Math.max(0.2, 0.6 - dist * 0.03) && G.damagePlayer) G.damagePlayer(Math.round(rand(6, 10)), 'guard');
+    }
+  }
+  function bkUpdate(dt) {
+    var st = S(), rec = bkRec(), pl = P();
+    if (BK.copsPending && !inInterior() && !IT.busy && pl.alive !== false && wanted() > 0) { BK.copsPending = false; bkSpawnCops(); }
+    if (BK.phase !== 'idle') {
+      BK.t += dt;
+      if (!inInterior() && wanted() === 0 && pl.alive !== false && !IT.busy && !BK.copsPending) { bkSettle(); return; }
+      if (BK.phase === 'alarm' && !BK.star3 && BK.t >= BK_STAR3_T && wanted() > 0) { BK.star3 = true; if (wanted() < 3) setWanted(3); banner('增援抵達', '警察正在銀行外集結', '#ff7a4d'); }
+    }
+    if (rec && !IT.busy) {
+      if (BK.phase === 'idle') {
+        if (onFoot() && pl.alive !== false && bkArmedAim()) {
+          BK.aimT += dt;
+          if (BK.aimT >= 0.8) { BK.aimT = 0; bkStart(rec.id, 'aim'); }
+        } else BK.aimT = Math.max(0, BK.aimT - dt * 2);
+      } else {
+        BK.reactT -= dt; if (BK.reactT <= 0) { BK.reactT = 1.5; bkReact(false); }
+        BK.alarmT -= dt; if (BK.alarmT <= 0) { BK.alarmT = 7; emit('robberyAlarm', { pos: pl.pos }); }
+      }
+      bkGuardUpdate(dt);
+      if (BK.cracking) {
+        var vp = rec.vault, why = null;
+        if (pl.alive === false) why = '你倒下了';
+        else if (!onFoot() || st.uiModal) why = '你分心了';
+        else if (Math.sqrt(d2(pl.pos.x, pl.pos.z, BK.cx, BK.cz)) > 0.8 || (vp && d2(pl.pos.x, pl.pos.z, vp.x, vp.z) > 2.6 * 2.6)) why = '你離開了金庫';
+        else if (BK.hpHurt) why = '你被打中了';
+        BK.hpHurt = false;
+        if (why) bkCrackFail(why);
+        else {
+          BK.vaultT += dt;
+          st.robbery = { heist: true, phase: 'bag', progress: Math.min(1, BK.vaultT / BK_CRACK_T), aim: 1, shop: '銀行金庫', label: '撬開金庫' };
+          if (BK.vaultT >= BK_CRACK_T) bkLoot();
+        }
+      }
+    } else if (BK.cracking) { BK.cracking = false; BK.vaultT = 0; }
+    st.bankHeist = BK.phase === 'idle' ? null : { phase: BK.phase, bag: BK.bag, cracking: BK.cracking, progress: BK.vaultT / BK_CRACK_T, inside: !!rec, t: BK.t };
+  }
+
   /* ------------------------------------------------------------------ module */
   var keyCPrev = false, worldCheckT = 0;
   function init() {
@@ -2269,7 +2465,7 @@
     load();
     v7Init();
     v8Hook();
-    st.interior = st.interior || null; itHook();
+    st.interior = st.interior || null; itHook(); bkHook();
   }
   function update(dt) {
     var st = S();
@@ -2292,6 +2488,7 @@
     updateGang(dt);
     updateCrew();
     updateRobbery(dt);
+    bkUpdate(dt);
     updateMission(dt);
     updateDialogue(dt);
     v7Update(dt);
@@ -2337,6 +2534,7 @@
     isActive: function () { return !!run; },
     get shops() { return shops; }, get safehouses() { return houses; }, get stats() { return stats; }, get progress() { return story; },
     get gang() { return gang; },
+    bankHeist: { start: bkStart, phase: function () { return BK.phase; }, bag: function () { return BK.bag; }, cooldown: bkCool, cooling: function (id) { return bkCool(id) > 0; }, state: function () { return { phase: BK.phase, bag: BK.bag, cracking: BK.cracking, progress: BK.vaultT / BK_CRACK_T, cd: BK.cd }; } },
     interior: { current: itCurId, zone: itZone, use: interiorUse, prompt: interiorPrompt, enter: itEnter, exit: itExit, busy: function () { return IT.busy; }, forceOutside: itForceOutside },
     v8: { items: ITEMS, itemOrder: ITEM_ORDER, storeStock: STORE_STOCK, invList: invList, invCount: invCount, addItem: addItem, buyItem: buyItem, useItem: useItem,
       rep: rep, addRep: addRep, repTitle: repTitle, priceMul: priceMul, adj: adj, spend: spend,

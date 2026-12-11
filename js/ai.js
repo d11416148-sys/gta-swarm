@@ -3245,7 +3245,7 @@
   }
   function aliveHelis() {
     var n = 0;
-    for (var i = 0; i < S.helis.length; i++) if (S.helis[i].alive && !S.helis[i].leave) n++;
+    for (var i = 0; i < S.helis.length; i++) if (S.helis[i].alive && !S.helis[i].leave && !S.helis[i].isJet) n++;
     return n;
   }
   function spawnHeli() {
@@ -3278,9 +3278,11 @@
   }
   function removeHeli(h) {
     rmFromScene(h.mesh);
+    if (h.vis && h.vis.dispose) { try { h.vis.dispose(); } catch (e) {} }
     var i = S.helis.indexOf(h); if (i >= 0) S.helis.splice(i, 1);
   }
   function updateHeli(h, dt) {
+    if (h.isJet) { updateJet(h, dt); return; }
     var p = plr(), pp = ppos(), w = p.wanted || 0, u = h.mesh.userData;
     u.rotor.rotation.y += dt * h.rotSpd;
     u.tail.rotation.x += dt * h.rotSpd * 1.3;
@@ -3358,6 +3360,102 @@
       }
     }
   }
+  // ---------- v8.6 police jet: occasional strafing runs at 5 stars (or 4 stars while the player flies); lives in S.helis (isJet) so shootHelis / explosions / minimap / clearCops already apply ----------
+  var jetT = 30;
+  function aliveJets() {
+    var n = 0;
+    for (var i = 0; i < S.helis.length; i++) if (S.helis[i].isJet && S.helis[i].alive && !S.helis[i].leave) n++;
+    return n;
+  }
+  function spawnJet() {
+    if (!(Game.vehicle && Game.vehicle.createVisual) || !Game.vehicle.specs || !Game.vehicle.specs.jet) return null;
+    var vis; try { vis = Game.vehicle.createVisual('jet', 0x1d2a44); } catch (e) { return null; }
+    var pp = ppos(), a = Math.random() * 6.283, mesh = vis.mesh;
+    mesh.rotation.order = 'YXZ';
+    var h = {
+      mesh: mesh, vis: vis, isJet: true, pos: new THREE.Vector3(pp.x + Math.sin(a) * 380, 90, pp.z + Math.cos(a) * 380), yaw: a + Math.PI,
+      hp: 420, maxHp: 420, radius: 4.2, alive: true, dead: false, leave: false, leaveT: 0, spd: 78, pitch: 0, roll: 0, vyJ: 0,
+      aimX: pp.x, aimZ: pp.z, burst: 0, burstT: 0, cool: 1.5, pullT: 0, deadT: 0, crashed: false, fallV: 0, spin: Math.random() < 0.5 ? 1 : -1
+    };
+    h.takeHit = function (dmg, source) {
+      if (!h.alive) return;
+      h.hp -= dmg;
+      if (h.hp <= 0) {
+        h.alive = false; h.dead = true;
+        emit('explosion', { pos: h.pos });
+        feed('警用噴射機被擊落了！');
+        jetT = 70;
+        if (source === 'player') { if (Game.addMoney) Game.addMoney(600); crime(4); }
+      }
+    };
+    mesh.position.copy(h.pos); mesh.rotation.y = h.yaw;
+    addToScene(mesh);
+    S.helis.push(h);
+    emit('jetSpawned', { jet: h });
+    feed('無線電：請求空中支援——噴射機接近中');
+    chaos('heli', pp.x, pp.z);
+    return h;
+  }
+  function updateJet(h, dt) {
+    var p = plr(), pp = ppos(), w = p.wanted || 0, pv = p.vehicle, fx, fz;
+    if (!h.alive) { // shot down: spirals into the ground, explodes on impact, wreck removed after a few seconds
+      h.fallV += 22 * dt; h.pos.y -= h.fallV * dt;
+      fx = Math.sin(h.yaw); fz = Math.cos(h.yaw);
+      h.pos.x += fx * h.spd * 0.45 * dt; h.pos.z += fz * h.spd * 0.45 * dt;
+      h.yaw += dt * 1.4 * h.spin; h.roll += dt * 3.2 * h.spin; h.pitch = Math.min(0.9, h.pitch + dt * 0.7);
+      if (h.pos.y <= 1.6) {
+        h.pos.y = 1.6; h.spd = 0;
+        if (!h.crashed) { h.crashed = true; emit('explosion', { pos: h.pos }); }
+        h.deadT += dt;
+        if (h.deadT > 6) { removeHeli(h); return; }
+      }
+      h.mesh.position.copy(h.pos); h.mesh.rotation.set(h.pitch, h.yaw, -h.roll);
+      return;
+    }
+    if (w < 4 || p.alive === false) h.leave = true;
+    var dx = pp.x - h.pos.x, dz = pp.z - h.pos.z, dist = Math.sqrt(dx * dx + dz * dz) || 1, face = Math.atan2(dx, dz), ty = 90;
+    if (pv && pv.vel) { dx += pv.vel.x * Math.min(1.2, dist / h.spd); dz += pv.vel.z * Math.min(1.2, dist / h.spd); face = Math.atan2(dx, dz); }
+    if (h.leave) {
+      h.leaveT += dt; face = Math.atan2(-dx, -dz); ty = 130;
+      if (h.leaveT > 14 || dist > 650) { removeHeli(h); return; }
+    } else if (h.pullT > 0) { h.pullT -= dt; face = h.yaw; ty = 95; }          // after a pass: straight and climbing so the next run starts from far away
+    else { ty = clamp(18 + dist * 0.35, 20, 95); if (dist < 30) h.pullT = 4.5; }
+    var err = wrap(face - h.yaw), tr = 1.15 * dt;
+    h.yaw += clamp(err, -tr, tr);
+    h.roll += (clamp(err * 1.4, -0.9, 0.9) - h.roll) * Math.min(1, dt * 3);
+    var vyT = clamp((ty - h.pos.y) * 0.9, -40, 30);
+    h.vyJ += (vyT - h.vyJ) * Math.min(1, dt * 2.5);
+    h.pos.y = Math.max(16, h.pos.y + h.vyJ * dt);
+    fx = Math.sin(h.yaw); fz = Math.cos(h.yaw);
+    h.pos.x += fx * h.spd * dt; h.pos.z += fz * h.spd * dt;
+    h.pitch += (-Math.atan2(h.vyJ, h.spd) - h.pitch) * Math.min(1, dt * 4);
+    h.mesh.position.copy(h.pos); h.mesh.rotation.set(h.pitch, h.yaw, -h.roll);
+    h.aimX = pp.x; h.aimZ = pp.z;
+    if (h.leave) return;
+    // mid-air collision with a player-flown aircraft
+    if (pv && pv.spec && pv.spec.air && pv.pos) {
+      var cdx = pv.pos.x - h.pos.x, cdy = pv.pos.y - h.pos.y, cdz = pv.pos.z - h.pos.z;
+      if (cdx * cdx + cdy * cdy + cdz * cdz < 7 * 7) { h.takeHit(9999, 'player'); if (Game.vehicle && Game.vehicle.explode) Game.vehicle.explode(pv); return; }
+    }
+    // strafing burst: only on a clean approach, never on the pull-out
+    if (h.burst > 0) {
+      h.burstT -= dt;
+      if (h.burstT <= 0) {
+        h.burstT = 0.07; h.burst--;
+        var air = pv && pv.spec && pv.spec.air, ch = air ? 0.35 : ((pv && Math.abs(pv.speed || 0) > 12) ? 0.15 : 0.3);
+        if (Math.random() < ch) {
+          if (pv && Game.vehicle && Game.vehicle.damage) { Game.vehicle.damage(pv, 30, fx, fz, 'bullet'); if (Game.damagePlayer && Math.random() < 0.3) Game.damagePlayer(Math.round(rand(1, 3)), 'cop'); }
+          else if (Game.damagePlayer) Game.damagePlayer(Math.round(rand(3, 6) + w * 0.5), 'cop');
+        }
+      }
+    } else {
+      h.cool -= dt;
+      if (h.cool <= 0 && h.pullT <= 0 && dist < 170 && dist > 30 && Math.abs(err) < 0.1 && seen) {
+        h.cool = rand(2.5, 4); h.burst = 10; h.burstT = 0;
+        emit('shoot', { pos: h.pos, dir: { x: fx, y: -0.3, z: fz }, source: 'cop', fromAI: true, weapon: 'heli' });
+      }
+    }
+  }
   function manageHelis(dt) {
     var p = plr(), w = p.wanted || 0, i;
     for (i = S.helis.length - 1; i >= 0; i--) updateHeli(S.helis[i], dt);
@@ -3365,6 +3463,11 @@
       heliT -= dt;
       if (heliT <= 0 && aliveHelis() < (w >= 5 ? 2 : 1)) { heliT = w >= 5 ? 12 : 20; spawnHeli(); }
     } else if (w < 4) heliT = Math.max(heliT, 5);
+    var pv = p.vehicle, flying = !!(pv && pv.spec && (pv.spec.air || pv.spec.heli) && pv.pos && pv.pos.y - (pv.gY || 0) > 3);
+    if (p.alive !== false && (w >= 5 || (w >= 4 && flying))) {
+      jetT -= dt;
+      if (jetT <= 0 && aliveJets() < 1 && S.helis.length < 4) { jetT = rand(60, 100); spawnJet(); }
+    } else jetT = Math.max(jetT, flying ? 12 : 25);
   }
   var HELI_DMG = { pistol: 25, smg: 16, uzi: 11, shotgun: 45, rifle: 30, sniper: 90, glauncher: 60, rocket: 160, flamer: 4, fists: 0, fist: 0, bat: 0, machete: 0, crowbar: 0, grenade: 0, molotov: 0, smoke: 0, flash: 0, flashbang: 0, syringe: 0, medic: 0 };
   var SILENT_W = { fists: 1, fist: 1, bat: 1, machete: 1, crowbar: 1, smoke: 1, flash: 1, flashbang: 1, syringe: 1, medic: 1, medkit: 1 };
@@ -3565,6 +3668,7 @@
     var A = [];
     if (p.inInterior && p.role === 'clerk') {
       var AC = [{ id: 'greet', label: '打招呼' }, { id: 'chat', label: '聊天' }, { id: 'shop', label: '購物' }, { id: 'tip', label: '給小費', cost: 10 }];
+      if (IN.kind === 'bank') AC.splice(2, 1);   // 銀行沒有商店面板
       if (!p.robbed) AC.push({ id: 'rob', label: '搶劫' });
       return AC;
     }
@@ -3830,15 +3934,16 @@
 
   // ===================== v8.1 室內場景：暫停室外、店員與顧客 =====================
   var IN = { id: null, kind: null, rec: null, npcs: [], hidden: [], holdT: 0, robbed: false, sawState: false };
-  var SHOP_TYPE = { convenience: 'convenience', gun: 'gun', clothes: 'clothes', cafe: 'snack', gas: 'gas', safehouse: 'convenience' };
-  var CLERK_JOB = { convenience: '超商店員', gun: '槍械行老闆', clothes: '服飾店店員', cafe: '咖啡師', gas: '加油站店員', safehouse: '管理員' };
+  var SHOP_TYPE = { convenience: 'convenience', gun: 'gun', clothes: 'clothes', cafe: 'snack', gas: 'gas', safehouse: 'convenience', bank: 'convenience' };
+  var CLERK_JOB = { convenience: '超商店員', gun: '槍械行老闆', clothes: '服飾店店員', cafe: '咖啡師', gas: '加油站店員', safehouse: '管理員', bank: '銀行行員' };
   var CLERK_GREET = {
     convenience: ['歡迎光臨！', '需要什麼請說一聲，今天關東煮特價。', '歡迎光臨，要不要來杯熱咖啡？'],
     gun: ['歡迎，先說好，這裡只准看不准亂摸。', '想找什麼家伙？儘管問。', '證件帶了嗎？開玩笑的，歡迎光臨。'],
     clothes: ['歡迎光臨！新款剛到貨喔。', '想找什麼風格？我可以幫你搭。', '試穿請到試衣間，鏡子在那邊。'],
     cafe: ['歡迎光臨，要喝點什麼？', '今天的特調很不錯喔。', '早安，還是要來杯拿鐵嗎？'],
     gas: ['歡迎光臨，加油請先付款。', '需要什麼嗎？零食飲料都在架上。', '路上小心，油價又漲了。'],
-    safehouse: ['你好。']
+    safehouse: ['你好。'],
+    bank: ['歡迎光臨索拉拉銀行，請問要辦理什麼業務？', '存款、提款或貸款，請到櫃檯。', '您好，請先抽號碼牌。']
   };
   var CLERK_CHAT = {
     convenience: ['半夜最怕遇到醉鬼，還好你看起來正常。', '我們這間的御飯糰賣得最好。', '聽說隔壁街的店前陣子被搶了，我都不敢睡。'],
@@ -3846,7 +3951,8 @@
     clothes: ['今年流行的是寬鬆剪裁，配上這件外套超搭。', '你的身形穿什麼都好看啦。', '試穿不用錢，滿意再買就好。'],
     cafe: ['手沖咖啡要慢慢等，好東西值得等。', '我們的豆子是自己烘的。', '下午客人最多，現在剛好比較閒。'],
     gas: ['這站半夜常有人飆車經過。', '加油站的熱狗放太久了，我不建議你買。', '最近油價漲得誇張，客人都在抱怨。'],
-    safehouse: ['有什麼需要儘管說。']
+    safehouse: ['有什麼需要儘管說。'],
+    bank: ['金庫的門有七噸重，沒有密碼誰也打不開。', '保全老王每天都在睡覺……我是說，每天都很警覺。', '最近利率又調了，客人都在抱怨。']
   };
 
   function findInterior(id) {
@@ -3946,6 +4052,14 @@
         L.top = 'hivis'; L.topCol = pick([0x2c3e50, 0x5a6b7a, 0x3b5b8a]); L.vestCol = pick([0xff7b00, 0xffd000, 0xd4ff00]);
         L.botCol = 0x2c3e50; L.boots = true; L.hat = Math.random() < 0.6 ? 'cap' : null; L.hatCol = pick([0xb01818, 0x1d3557, 0xffd000]);
         break;
+      case 'bank':
+        L.top = 'shirt'; L.topCol = 0xf4f4f4; L.topCol2 = 0xf4f4f4; L.botCol = pick([0x1f2430, 0x2a2e3a]); L.shoeCol = 0x111111; L.sleeves = 'long';
+        if (Math.random() < 0.4) L.glasses = 'reg';
+        break;
+      case 'guard':
+        L.build = pick(['muscle', 'avg']); L.bw = L.build === 'muscle' ? 1.08 : 1; L.top = 'shirt'; L.topCol = 0x1b2a49; L.topCol2 = 0x1b2a49; L.sleeves = 'short';
+        L.botCol = 0x1b2a49; L.shoeCol = 0x111111; L.boots = true; L.belt = 0x111111; L.hat = 'cap'; L.hatCol = 0x1b2a49; L.glasses = 'sun';
+        break;
       default: // convenience
         L.top = 'polo'; L.topCol = pick([0x2a9d8f, 0xd62828, 0x1d6fa5, 0x6a994e, 0xe07a1f]); L.topCol2 = 0xffffff;
         L.botCol = pick([0x1f2430, 0x2c3e50]); L.shoeCol = pick([0x111111, 0xf0f0f0]);
@@ -4017,12 +4131,16 @@
         clerk.greetPool = CLERK_GREET[kind] || CLERK_GREET.convenience; clerk.chatPool = CLERK_CHAT[kind] || CLERK_CHAT.convenience;
         clerk.pers = pick(['親切', '開朗', '愛聊天', '冷漠', '愛搞笑']); clerk.mood = rand(50, 80);
       }
-      var nc = (kind === 'cafe' || kind === 'clothes') ? Math.floor(Math.random() * 3) : 0;
+      var nc = (kind === 'cafe' || kind === 'clothes') ? Math.floor(Math.random() * 3) : (kind === 'bank' ? 2 + Math.floor(Math.random() * 2) : 0);
       for (i = 0; i < nc; i++) {
         var q = intPoint(interior, null);
         if (!q) break;
         p = newIntNpc(genLook('city', pick(['casual', 'casual', 'tourist', 'business'])), q.x, q.z, Math.random() * 6.283, id);
         p.cs = { mode: 'browse', t: rand(1, 4), face: p.yaw, stuck: 0, lx: q.x, lz: q.z };
+      }
+      if (kind === 'bank' && okPt(interior.guard)) {   // v8.6 銀行保全（由 story.js 的搶銀行流程控制開火）
+        var gd = newIntNpc(mkLookFor('guard', id), interior.guard.x, interior.guard.z, interior.guard.yaw || 0, id);
+        gd.role = 'guard'; gd.kind = 'guard'; gd.job = '銀行保全'; gd.name = '保全' + pick(SURN); gd.hp = 90; gd.maxHp = 90; gd.gAlert = 0; gd.cs = null;
       }
       return IN.npcs.slice();
     } catch (e) { return []; }
@@ -4030,6 +4148,7 @@
 
   function intHit(p, source) {
     if (!p.alive) return;
+    if (p.role === 'guard') { p.gAlert = 12; if (source === 'player') { repChange(-4, 'hit'); if (crimeCool <= 0) { crimeCool = 2.5; crime(1); } } return; }
     p.state = 'cower'; p.cowerT = rand(4, 6); p.handsUp = p.role === 'clerk'; p.panic = false;
     if (source === 'player') { repChange(-4, 'hit'); if (crimeCool <= 0) { crimeCool = 2.5; crime(1); } }
   }
@@ -4038,7 +4157,7 @@
     if (d && d.weapon && SILENT_W[d.weapon]) return;
     for (var i = 0; i < IN.npcs.length; i++) {
       var p = IN.npcs[i];
-      if (p.alive && p.state === 'walk') { p.state = 'cower'; p.cowerT = rand(4, 7); p.handsUp = p.role === 'clerk'; }
+      if (p.alive && p.state === 'walk' && p.role !== 'guard') { p.state = 'cower'; p.cowerT = rand(4, 7); p.handsUp = p.role === 'clerk'; }
     }
     if (crimeCool <= 0) { crimeCool = 2.5; crime(1); }
   }
@@ -4051,6 +4170,7 @@
     var r = { ok: false, msg: '', money: 0 }, kind = IN.kind || 'convenience', i, q;
     if (p.robbed) { r.msg = lineFrom(p, '收銀機已經空了，你還要怎樣……'); return r; }
     if (!playerArmed()) { startReact(p, 'angry', 1.8); r.msg = lineFrom(p, '你空手來搶劫？別鬧了，我要報警了！'); repChange(-1, 'rob'); return r; }
+    if (kind === 'bank' && Game.story && Game.story.bankHeist) { var bh = Game.story.bankHeist.start(IN.id, 'rob'); r.ok = !!bh.ok; r.msg = lineFrom(p, bh.line || '……'); return r; }   // v8.6 銀行搶案由 story.js 處理
     p.state = 'cower'; p.cowerT = 9; p.handsUp = true;
     for (i = 0; i < IN.npcs.length; i++) { q = IN.npcs[i]; if (q !== p && q.alive) { q.state = 'cower'; q.cowerT = rand(6, 9); q.handsUp = false; } }
     repChange(-8, 'rob'); crime(2); ensureWanted(2);
@@ -4071,9 +4191,9 @@
     if (!p.mesh) return;
     if (!p.alive) { updateDead(p, dt); return; }
     var pp = ppos(), clerk = p.role === 'clerk';
-    if (p.state !== 'walk' && p.state !== 'cower') { p.state = 'cower'; p.cowerT = Math.max(p.fleeT || 0, 3.5); p.handsUp = clerk; p.panic = false; }
+    if (p.state !== 'walk' && p.state !== 'cower' && p.role !== 'guard') { p.state = 'cower'; p.cowerT = Math.max(p.fleeT || 0, 3.5); p.handsUp = clerk; p.panic = false; }
     if (p.punchT > 0) p.punchT -= dt;
-    if (Game.player && Game.player.aiming && playerArmed() && !plr().vehicle && dist2(p.pos.x, p.pos.z, pp.x, pp.z) < 8 * 8) {
+    if (p.role !== 'guard' && Game.player && Game.player.aiming && playerArmed() && !plr().vehicle && dist2(p.pos.x, p.pos.z, pp.x, pp.z) < 8 * 8) {
       var fx = Math.sin(plr().yaw || 0), fz = Math.cos(plr().yaw || 0), dd = Math.sqrt(dist2(p.pos.x, p.pos.z, pp.x, pp.z)) || 1;
       if (((p.pos.x - pp.x) * fx + (p.pos.z - pp.z) * fz) / dd > 0.82) { if (p.state !== 'cower') { p.state = 'cower'; p.handsUp = clerk; } p.cowerT = Math.max(p.cowerT || 0, 1.2); }
     }
@@ -4202,6 +4322,7 @@
     spawnPed: makePed,                 // (x, z, beach|zoneType, {kind, look, persist})
     spawnCop: makeCop,
     spawnHeli: spawnHeli,
+    spawnJet: spawnJet,
     spawnRoadblock: spawnRoadblock,
     spawnTrafficCar: spawnTrafficCar,
     spawnCopCar: spawnCopCar,

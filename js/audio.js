@@ -6,7 +6,7 @@
   var ctx = null, master = null, sfxBus = null, musicBus = null, ambBus = null;
   var radioFilter = null, radioGain = null, sg = [];
   var noiseBuf = null;
-  var eng = null, squeal = null, siren = null, amb = null, wind = null, rain = null, heli = null;
+  var eng = null, squeal = null, siren = null, amb = null, wind = null, rain = null, heli = null, prop = null, jetv = null;
   var sqPool = [];
   var musicMuted = false, musicTimer = null, nextNoteTime = 0, step = 0;
   var lastStepPos = null, stepDist = 0;
@@ -810,6 +810,35 @@
     n.start(0, Math.random()); lfo.start(); o.start();
     heli = { g: vg, p: p, lfo: lfo, f: f, o: o };
   }
+  // v8.6: propeller plane — saw+square engine drone with blade-beat AM, plus airflow noise; pitch / loudness follow rotor speed (throttle) and airspeed
+  function buildProp() {
+    var o1 = ctx.createOscillator(), o2 = ctx.createOscillator(), lp = ctx.createBiquadFilter(), am = ctx.createGain();
+    var lfo = ctx.createOscillator(), lg = ctx.createGain(), g = ctx.createGain(), g2 = ctx.createGain();
+    o1.type = 'sawtooth'; o2.type = 'square'; o1.frequency.value = 40; o2.frequency.value = 80; g2.gain.value = 0.4;
+    lp.type = 'lowpass'; lp.frequency.value = 600; lp.Q.value = 2;
+    lfo.type = 'sine'; lfo.frequency.value = 24; lg.gain.value = 0.3; am.gain.value = 0.7; g.gain.value = 0;
+    o1.connect(lp); o2.connect(g2); g2.connect(lp); lp.connect(am); lfo.connect(lg); lg.connect(am.gain); am.connect(g); g.connect(sfxBus);
+    o1.start(); o2.start(); lfo.start();
+    var n = noiseSrc(true), bp = ctx.createBiquadFilter(), ng = ctx.createGain();
+    bp.type = 'bandpass'; bp.frequency.value = 800; bp.Q.value = 0.6; ng.gain.value = 0;
+    n.connect(bp); bp.connect(ng); ng.connect(sfxBus); n.start(0, Math.random());
+    prop = { o1: o1, o2: o2, lp: lp, lfo: lfo, g: g, bp: bp, ng: ng };
+  }
+  // v8.6: jet — filtered noise roar (opens up with throttle), compressor whine, low rumble, afterburner crackle band; panned so cop jets pass left/right
+  function buildJet() {
+    var jg = ctx.createGain(), jp = mkPan(0);
+    jg.gain.value = 0;
+    if (jp) { jg.connect(jp); jp.connect(sfxBus); } else jg.connect(sfxBus);
+    var n = noiseSrc(true), hpf = ctx.createBiquadFilter(), lp = ctx.createBiquadFilter(), rg = ctx.createGain();
+    hpf.type = 'highpass'; hpf.frequency.value = 70; lp.type = 'lowpass'; lp.frequency.value = 600; lp.Q.value = 0.8; rg.gain.value = 0.7;
+    n.connect(hpf); hpf.connect(lp); lp.connect(rg); rg.connect(jg); n.start(0, Math.random());
+    var w = ctx.createOscillator(), wg = ctx.createGain(); w.type = 'sine'; w.frequency.value = 900; wg.gain.value = 0; w.connect(wg); wg.connect(jg); w.start();
+    var r = ctx.createOscillator(), rl = ctx.createBiquadFilter(), rgg = ctx.createGain(); r.type = 'sawtooth'; r.frequency.value = 38; rl.type = 'lowpass'; rl.frequency.value = 160; rgg.gain.value = 0.35;
+    r.connect(rl); rl.connect(rgg); rgg.connect(jg); r.start();
+    var n2 = noiseSrc(true), ab = ctx.createBiquadFilter(), abg = ctx.createGain(); ab.type = 'bandpass'; ab.frequency.value = 1800; ab.Q.value = 0.5; abg.gain.value = 0;
+    n2.connect(ab); ab.connect(abg); abg.connect(jg); n2.start(0, Math.random());
+    jetv = { g: jg, p: jp, lp: lp, w: w, wg: wg, r: r, abg: abg };
+  }
   // v4: motorbike — buzzy high-revving two-stroke (saw+square, "ring-ding" AM at half the firing rate)
   function buildBike() {
     var o1 = ctx.createOscillator(), o2 = ctx.createOscillator(), bp = ctx.createBiquadFilter(), lp = ctx.createBiquadFilter();
@@ -946,6 +975,8 @@
     var ty = String(v.type || '').toLowerCase();
     try { if (Game.vehicle && typeof Game.vehicle.isBoat === 'function' && Game.vehicle.isBoat(v.type)) return 'boat'; } catch (e) {}
     if (v.isBoat || ty.indexOf('boat') >= 0 || ty.indexOf('jetski') >= 0 || ty.indexOf('dinghy') >= 0 || ty.indexOf('speeder') >= 0) return 'boat';
+    if (ty === 'plane' || (v.spec && v.spec.plane)) return 'plane';
+    if (ty === 'jet' || (v.spec && v.spec.jet)) return 'jet';
     if (ty === 'helicopter' || (v.spec && v.spec.heli)) return 'heli';
     if (ty === 'atv') return 'bike';
     try { if (Game.vehicle && typeof Game.vehicle.isBike === 'function' && Game.vehicle.isBike(v.type)) return 'bike'; } catch (e) {}
@@ -1146,7 +1177,7 @@
 
     // ---- player tire squeal
     var sq = 0;
-    if (v && vk !== 'boat' && vk !== 'heli') {
+    if (v && vk !== 'boat' && vk !== 'heli' && vk !== 'plane' && vk !== 'jet') {
       var c = v.control || {};
       var hb = (Game.input && Game.input.keys && Game.input.keys['Space'] && v.driver === 'player') ? 1 : 0;
       var turn = Math.abs(fin(c.steer, 0)) * Math.min(1, spd / 25);
@@ -1165,7 +1196,7 @@
       if (!ov || ov === v || ov.dead || !ov.pos) continue;
       var os = Math.abs(fin(ov.speed, 0));
       if (os < 6) continue;
-      var ovk = vKind(ov); if (ovk === 'boat' || ovk === 'heli') continue;
+      var ovk = vKind(ov); if (ovk === 'boat' || ovk === 'heli' || ovk === 'plane' || ovk === 'jet') continue;
       var oc = ov.control || {};
       var amt = Math.max(Math.abs(fin(oc.steer, 0)) * Math.min(1, os / 25) - 0.5, fin(oc.brake, 0) * 0.7 * Math.min(1, os / 20) - 0.15, 0);
       if (amt <= 0) continue;
@@ -1212,7 +1243,7 @@
     if (hs && hs.length && p && p.pos) {
       var hb2 = 9999, hp = null;
       for (var hi = 0; hi < hs.length; hi++) {
-        var h = hs[hi]; if (!h || h.dead) continue;
+        var h = hs[hi]; if (!h || h.dead || h.isJet) continue;
         var hpos = h.pos || (h.mesh && h.mesh.position);
         if (!hpos) continue;
         var hx = hpos.x - p.pos.x, hz = hpos.z - p.pos.z, hd = Math.sqrt(hx * hx + hz * hz);
@@ -1232,6 +1263,36 @@
     sT(heli.g.gain, hv * (v ? 0.6 : 1), t, 0.2);
     if (heli.p) sT(heli.p.pan, hpan, t, 0.1);
 
+    // ---- v8.6 fixed-wing: propeller / jet voices follow throttle + airspeed; police jets (st.helis entries with isJet) heard at distance
+    var pgain = 0, jgain = 0, jpan2 = 0, jthr = 0, jsp2 = 0;
+    if (v && vk === 'plane' && prop) {
+      var prs = Math.max(0, Math.min(1.1, fin(v.rotorSpeed, 0)));
+      sT(prop.o1.frequency, 34 + prs * 58, t, 0.1); sT(prop.o2.frequency, (34 + prs * 58) * 2.01, t, 0.1);
+      sT(prop.lfo.frequency, 12 + prs * 38, t, 0.1); sT(prop.lp.frequency, 350 + prs * 900 + spd * 6, t, 0.1);
+      pgain = 0.05 + 0.13 * prs;
+      sT(prop.bp.frequency, 500 + spd * 14, t, 0.15); sT(prop.ng.gain, 0.01 + Math.min(1, spd / 50) * 0.1 * (0.5 + prs * 0.5), t, 0.2);
+    } else if (prop) sT(prop.ng.gain, 0, t, 0.15);
+    if (prop) sT(prop.g.gain, pgain, t, 0.12);
+    if (jetv) {
+      if (v && vk === 'jet') { jthr = Math.max(0, Math.min(1, fin(v.thr, 0))); jgain = 0.12 + 0.3 * jthr + 0.05 * Math.min(1, spd / 100); jsp2 = spd; }
+      else if (hs && hs.length && p && p.pos) {
+        var jb = 9999, jpos = null;
+        for (var ji = 0; ji < hs.length; ji++) {
+          var jh = hs[ji]; if (!jh || !jh.isJet || jh.dead || jh.alive === false) continue;
+          var jq = jh.pos || (jh.mesh && jh.mesh.position); if (!jq) continue;
+          var jdx = jq.x - p.pos.x, jdz = jq.z - p.pos.z, jd = Math.sqrt(jdx * jdx + jdz * jdz);
+          if (jd < jb) { jb = jd; jpos = jq; }
+        }
+        if (jpos && jb < 500) { place(jpos); jgain = 0.55 / (1 + jb / 70); jpan2 = _pan; jthr = 0.8; jsp2 = 90; }
+      }
+      sT(jetv.g.gain, jgain * (v && vk === 'jet' ? 1 : 1), t, 0.15);
+      sT(jetv.lp.frequency, 380 + jthr * 2300 + jsp2 * 4, t, 0.12);
+      sT(jetv.w.frequency, 700 + jthr * 2000, t, 0.12); sT(jetv.wg.gain, 0.01 + 0.035 * jthr, t, 0.12);
+      sT(jetv.r.frequency, 30 + jthr * 26, t, 0.12);
+      sT(jetv.abg.gain, jthr > 0.85 ? (jthr - 0.85) * 3.2 : 0, t, 0.2);
+      if (jetv.p) sT(jetv.p.pan, jpan2, t, 0.1);
+    }
+
     // ---- ambient / weather / wind
     var tod = st.timeOfDay != null ? st.timeOfDay : 0.4;
     var day = Math.max(0.3, Math.sin(tod * Math.PI * 2 - Math.PI / 2) * 0.5 + 0.6);
@@ -1248,7 +1309,7 @@
       if (thunderCd <= 0 && Math.random() < dt * 0.05) { thunderCd = 18; sfxThunder(); }
     } else thunderCd = Math.max(thunderCd, 8);
     var wn = v ? Math.pow(Math.min(1.2, spd / 45), 1.6) : 0;
-    if (vk === 'convertible') wn *= 1.9; else if (vk === 'bike') wn *= 2.3; else if (vk === 'boat') wn *= 1.4;
+    if (vk === 'convertible') wn *= 1.9; else if (vk === 'bike') wn *= 2.3; else if (vk === 'boat') wn *= 1.4; else if (vk === 'plane' || vk === 'jet') wn *= 0.4;
     sT(wind.g.gain, Math.min(0.9, wn * 0.45), t, 0.3);
     sT(wind.f.frequency, 500 + spd * 28, t, 0.3);
 
@@ -1570,6 +1631,8 @@
       buildEngine(); buildSqueal(); buildSiren(); buildAmbient(); buildHeli();
       // v4 continuous layers; each optional so a failure never kills core audio
       try { buildBike(); } catch (e1) { bike = null; }
+      try { buildProp(); } catch (e1b) { prop = null; }
+      try { buildJet(); } catch (e1c) { jetv = null; }
       try { buildBoat(); } catch (e2) { boat = null; }
       try { buildZones(); } catch (e3) { zoneBeds = null; }
       try { buildRobbery(); } catch (e4) { robDrone = null; }

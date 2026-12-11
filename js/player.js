@@ -2464,7 +2464,7 @@
   }
   function lockedByStory() { var s = G.state.story; return !!(s && s.lockSwitch); }
   function canSwitch(st) {
-    return !P.dead && !st.vehicle && ((st.wanted | 0) === 0) && !lockedByStory() && !swimming && !trav && onGround && !sw.active && !wheel.open && st.alive !== false;
+    return !P.dead && !st.vehicle && !st.interior && ((st.wanted | 0) === 0) && !lockedByStory() && !swimming && !trav && onGround && !sw.active && !wheel.open && st.alive !== false;
   }
   function endSwitch() {
     if (!sw.active) return;

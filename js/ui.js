@@ -1404,7 +1404,7 @@
     prog = Math.max(0, Math.min(1, prog || 0));
     el.robFill.style.width = (prog * 100).toFixed(1) + '%';
     el.rob.classList.toggle('aim', !!aiming);
-    var lbl = (aiming ? '威嚇店員' : '裝錢中') + (r.shop ? '  —  ' + shopZh(r.shop) : '');
+    var lbl = (r.label || (aiming ? '威嚇店員' : '裝錢中')) + (r.shop ? '  —  ' + shopZh(r.shop) : '');
     if (el.robLbl.textContent !== lbl) el.robLbl.textContent = lbl;
   }
   function shopZh(nm) {
@@ -3269,6 +3269,21 @@
     }
     stocksTick(rdt);
     bankTick();
+    heistHud(rdt);
+  }
+  // v8.6 搶銀行 HUD：錢袋金額／逃離提示 + 警報紅閃
+  var HEI = { el: null, fl: null, t: 0, key: '' };
+  function heistHud(rdt) {
+    var h = S().bankHeist;
+    if (!HEI.el) {
+      HEI.el = $('div', 'v86-heist', '', root); HEI.el.style.cssText = 'position:absolute;left:50%;top:15%;transform:translateX(-50%);display:none;padding:6px 16px;border-radius:18px;background:rgba(14,8,10,.86);border:1px solid #ffd23c;color:#ffd23c;font:800 15px ' + FFX + ';z-index:21;pointer-events:none;white-space:nowrap;';
+      HEI.fl = $('div', 'v86-alarm', '', root); HEI.fl.style.cssText = 'position:absolute;inset:0;display:none;pointer-events:none;z-index:19;box-shadow:inset 0 0 120px 24px rgba(255,30,60,.55);';
+    }
+    if (!h) { if (HEI.key) { HEI.key = ''; HEI.el.style.display = 'none'; HEI.fl.style.display = 'none'; } return; }
+    HEI.t += rdt;
+    var inside = !!h.inside, txt = h.bag > 0 ? '錢袋 $' + h.bag + ' — ' + (inside ? '快逃出銀行！' : '甩掉通緝才能入帳') : (inside ? '銀行搶案進行中 — 金庫在後方，按 Y 撬開' : '逃離警方，甩掉通緝！');
+    if (txt !== HEI.key) { HEI.key = txt; HEI.el.textContent = txt; HEI.el.style.display = 'block'; }
+    var on = inside && Math.sin(HEI.t * 7) > 0; var d = on ? 'block' : 'none'; if (HEI.fl.style.display !== d) HEI.fl.style.display = d;
   }
   function v8Keys() {
     window.addEventListener('keydown', function (e) {
