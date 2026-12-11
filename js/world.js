@@ -583,6 +583,7 @@
   genHotels();
   hotelShop(9, { id: 'mart_beach', type: 'convenience', name: '24/7 Mart Ocean Dr', nameZh: '24/7 超商 海濱大道', sign: 17 });
   hotelShop(5, { id: 'threads_beach', type: 'clothes', name: 'Threads Neon Beach', nameZh: '霓虹灣海灘服飾', sign: 19 });
+  hotelShop(11, { id: 'cafe_beach', type: 'cafe', name: 'Neon Cafe', nameZh: '霓虹咖啡館', sign: 24 });
   for (var bq = 0; bq < blocks.length; bq++) {
     var BB = blocks[bq];
     if (BB.park) continue;
@@ -1309,7 +1310,9 @@
     ['AMMU-SWARM', '#ffffff', '#b0121f', 0xff3040], ['24/7 MART', '#ffe14a', '#0b3d1f', 0x5dff9a],
     ['GAS-N-GO', '#ffb347', '#14204a', 0xffb347], ['THREADS & CO', '#ff8ad8', '#1c0a24', 0xff8ad8],
     ['FLAMINGO', '#ff5fa0', '#0a2026', 0xff5fa0], ['SUNSET DECO', '#7df9ff', '#2a0c26', 0x7df9ff],
-    ['OCEAN NEON', '#b48aff', '#06122a', 0xb48aff], ['MARINA CLUB', '#ffffff', '#0d3d6b', 0x6fd0ff]
+    ['OCEAN NEON', '#b48aff', '#06122a', 0xb48aff], ['MARINA CLUB', '#ffffff', '#0d3d6b', 0x6fd0ff],
+    // v8.3: cafe shop sign (24) + spare so the atlas keeps an even row count
+    ['\u9713\u8679\u5496\u5561 CAFE', '#ffd9a0', '#2a1608', 0xffb347], ['\u624b\u6416\u8336 BOBA', '#9affd6', '#06241c', 0x5dffc0]
   ];
   var RAND_SIGNS = 16;
   var SIGN_ROWS = SIGNS.length / 2, ATLAS_H = SIGN_ROWS * 128 + 32;
