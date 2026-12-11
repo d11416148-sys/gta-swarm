@@ -1201,7 +1201,7 @@
   function saveArms() {
     var s = ls(); if (!s) return;
     try {
-      var o = { v: 1, owned: {}, pool: pool, outfits: {}, cur: {} }, i;
+      var o = { v: 1, owned: {}, pool: pool, outfits: {}, cur: {}, att: attOwned }, i;
       for (i = 0; i < WDEFS.length; i++) if (WDEFS[i].owned) o.owned[WDEFS[i].id] = 1;
       for (i = 0; i < CHL.length; i++) { o.outfits[CHL[i].id] = CHL[i].owned; o.cur[CHL[i].id] = CHL[i].outfits[CHL[i].outfit].id; }
       s.setItem(SAVE_KEY, JSON.stringify(o));
@@ -1215,6 +1215,8 @@
       if (o.owned) for (i = 0; i < WDEFS.length; i++) if (o.owned[WDEFS[i].id]) WDEFS[i].owned = true;
       if (o.pool) for (k in o.pool) if (pool.hasOwnProperty(k) && typeof o.pool[k] === 'number') pool[k] = clamp(o.pool[k] | 0, 0, AMMO[k].cap);
       syncUnlocked();
+      if (o.att && typeof o.att === 'object') for (k in o.att) { var av = o.att[k]; if (ATT_WEAPONS.indexOf(k) < 0 || !av || typeof av !== 'object') continue; for (var ti = 0; ti < ATT_TYPES.length; ti++) if (av[ATT_TYPES[ti]]) (attOwned[k] = attOwned[k] || {})[ATT_TYPES[ti]] = 1; }
+      for (i = 0; i < WDEFS.length; i++) applyAttach(WDEFS[i]);
       for (i = 0; i < CHL.length; i++) {
         var ch = CHL[i], list = o.outfits && o.outfits[ch.id];
         if (list && list.length) for (var j = 0; j < list.length; j++) if (outfitIndex(ch, list[j]) >= 0 && typeof list[j] === 'string' && ch.owned.indexOf(list[j]) < 0) ch.owned.push(list[j]);
@@ -1749,11 +1751,164 @@
     return l.map(function (W) {
       var res = poolOf(W);
       return { id: W.id, alias: W.id === 'fists' ? 'fist' : undefined, name: W.name, type: W.type, slot: W.slot, slotName: SLOT_NAMES[W.slot], ammoKey: W.ammoKey, owned: !!W.owned, ammo: res, mag: W.max, clip: isCountWeapon(W) ? res : W.clip,
-        reserve: isCountWeapon(W) ? 0 : res, price: W.price, ammoPrice: W.ammoPrice, pack: W.ammoKey ? AMMO[W.ammoKey].pack : 0, kind: W.kind, melee: !!W.melee, current: W.index === wIndex, index: W.index };
+        reserve: isCountWeapon(W) ? 0 : res, price: W.price, ammoPrice: W.ammoPrice, pack: W.ammoKey ? AMMO[W.ammoKey].pack : 0, kind: W.kind, melee: !!W.melee, current: W.index === wIndex, index: W.index,
+        att: { sup: P.hasAttachment(W.id, 'sup'), mag: P.hasAttachment(W.id, 'mag'), sight: P.hasAttachment(W.id, 'sight'), grip: P.hasAttachment(W.id, 'grip') }, attTxt: P.attachmentText(W.id), canAttach: ATT_WEAPONS.indexOf(W.id) >= 0 };
     });
   };
   P.ammoPools = function () { var o = {}; for (var k in pool) o[k] = pool[k]; return o; };
   P.buyAmmoPack = function (id) { var i = weaponIndex(id); if (i < 0 || !WDEFS[i].ammoKey) return 0; var r = addAmmoKey(WDEFS[i].ammoKey, AMMO[WDEFS[i].ammoKey].pack); syncWeapon(); return r; };
+
+  // =====================================================================
+  //  v8.5 ATTACHMENTS (消音器 / 擴充彈匣 / 紅點瞄準鏡 / 握把) — local only, never sent over the net
+  // =====================================================================
+  var ATT_WEAPONS = ['pistol', 'smg', 'uzi', 'shotgun', 'rifle', 'sniper'];
+  var ATT_TYPES = ['sup', 'mag', 'sight', 'grip'];
+  var ATT_INFO = {
+    sup: { name: '消音器', short: '消', desc: '槍聲小、NPC 警覺降低；傷害 -8%' },
+    mag: { name: '擴充彈匣', short: '彈', desc: '彈匣容量 +50%' },
+    sight: { name: '紅點瞄準鏡', short: '瞄', desc: '瞄準時視野更窄、散佈 -40%' },
+    grip: { name: '戰術握把', short: '握', desc: '後座力 -30%' }
+  };
+  var ATT_PRICE = {
+    pistol: { sup: 300, mag: 150, sight: 200, grip: 150 }, uzi: { sup: 400, mag: 250, sight: 280, grip: 220 },
+    smg: { sup: 400, mag: 250, sight: 280, grip: 220 }, shotgun: { sup: 450, mag: 300, sight: 300, grip: 300 },
+    rifle: { sup: 550, mag: 450, sight: 500, grip: 400 }, sniper: { sup: 600, mag: 500, sight: 450, grip: 350 }
+  };
+  var attOwned = {};
+  function attValid(id, type) { return ATT_WEAPONS.indexOf(id) >= 0 && ATT_TYPES.indexOf(type) >= 0; }
+  function attOf(W) { return (W && attOwned[W.id]) || ATT_NONE; }
+  var ATT_NONE = {};
+  function applyAttach(W) {
+    if (!W || ATT_WEAPONS.indexOf(W.id) < 0) return;
+    var a = attOwned[W.id] || ATT_NONE, b = W._b || (W._b = { max: W.max, dmg: W.dmg, vdmg: W.vdmg, recoil: W.recoil });
+    W.max = a.mag ? Math.round(b.max * 1.5) : b.max;
+    W.dmg = b.dmg * (a.sup ? 0.92 : 1); W.vdmg = b.vdmg * (a.sup ? 0.92 : 1);
+    W.recoil = b.recoil * (a.grip ? 0.7 : 1);
+    if (W.clip > W.max) W.clip = W.max;
+  }
+  P.attachmentTypes = function () { return ATT_TYPES.slice(); };
+  P.canAttach = function (id) { return ATT_WEAPONS.indexOf(id === 'fist' ? 'fists' : id) >= 0; };
+  P.hasAttachment = function (id, type) { return !!(attOwned[id] && attOwned[id][type]); };
+  P.attachmentPrice = function (id, type) { return attValid(id, type) ? ATT_PRICE[id][type] : 0; };
+  P.attachmentInfo = function (type) { return ATT_INFO[type] || null; };
+  P.attachmentText = function (id) {
+    var a = attOwned[id], s = '', i; if (!a) return '';
+    for (i = 0; i < ATT_TYPES.length; i++) if (a[ATT_TYPES[i]]) s += ATT_INFO[ATT_TYPES[i]].short;
+    return s;
+  };
+  P.attachmentList = function (id) {
+    if (ATT_WEAPONS.indexOf(id) < 0) return [];
+    return ATT_TYPES.map(function (t) { return { type: t, name: ATT_INFO[t].name, desc: ATT_INFO[t].desc, price: ATT_PRICE[id][t], owned: P.hasAttachment(id, t) }; });
+  };
+  // Permanently fit an attachment (no charge here: ui.js spends the money first, like giveWeapon). Returns false if invalid / not owned weapon / already fitted.
+  P.giveAttachment = function (id, type) {
+    if (!attValid(id, type)) return false;
+    var i = weaponIndex(id); if (i < 0 || !WDEFS[i].owned) return false;
+    if (P.hasAttachment(id, type)) return false;
+    (attOwned[id] = attOwned[id] || {})[type] = 1;
+    applyAttach(WDEFS[i]); syncWeapon(); saveDirty = true;
+    emit('attachmentChanged', { id: id, type: type });
+    emit('weaponChanged', { weapon: P.weapon, attached: type });
+    return true;
+  };
+
+  // =====================================================================
+  //  v8.5 COVER (key Z — C is already the character switch)
+  // =====================================================================
+  var cover = { on: false, amt: 0, peek: 0, nx: 0, nz: 0, kind: '', ref: null, t: 0, sx: 0, sz: 0 };
+  var prevKeyZ = false;
+  P.cover = cover; P.inCover = false; P.coverKey = 'Z';
+  function coverFind(st) {
+    var w = G.world, cs = w && w.colliders, best = null, bm = 1e9, px = st.pos.x, pz = st.pos.z, py = st.pos.y, i, d, dx, dz;
+    if (cs) for (i = 0; i < cs.length; i++) {
+      var c = cs[i];
+      if (px < c.minX - 1.5 || px > c.maxX + 1.5 || pz < c.minZ - 1.5 || pz > c.maxZ + 1.5) continue;
+      if (c.kind === 'tree' || c.kind === 'boat') continue;
+      var hh = (typeof c.h === 'number' ? c.h : 99) - py; if (hh < 0.7 || hh > 1.9) continue;
+      if (Math.max(c.maxX - c.minX, c.maxZ - c.minZ) < 1.2) continue;
+      var cx = clamp(px, c.minX, c.maxX), cz = clamp(pz, c.minZ, c.maxZ);
+      dx = px - cx; dz = pz - cz; d = Math.sqrt(dx * dx + dz * dz);
+      if (d < 0.001 || d > RADIUS + 0.9) continue;
+      if (d - RADIUS < bm) { bm = d - RADIUS; best = { kind: 'box', ref: c, nx: dx / d, nz: dz / d, sx: cx + dx / d * (RADIUS + 0.12), sz: cz + dz / d * (RADIUS + 0.12) }; }
+    }
+    var vs = G.state.vehicles || [];
+    for (i = 0; i < vs.length; i++) {
+      var v = vs[i]; if (!v || !v.pos || v === st.vehicle) continue;
+      if (/bike|boat|heli|plane|bicycle|jet|ski|scooter/.test(String(v.type || ''))) continue;
+      dx = px - v.pos.x; dz = pz - v.pos.z; d = Math.sqrt(dx * dx + dz * dz);
+      var r = v.radius || 2;
+      if (d < 0.2 || d > r + 0.9) continue;
+      if (d - r < bm) { bm = d - r; best = { kind: 'veh', ref: v, nx: dx / d, nz: dz / d, sx: px, sz: pz }; }
+    }
+    return best;
+  }
+  function coverExit() { cover.on = false; cover.ref = null; P.inCover = false; var s = S(); if (s) s.inCover = false; emit('coverChanged', { on: false }); }
+  function coverUpdate(dt, st, keys, can) {
+    var zDown = !!keys.KeyZ;
+    if (zDown && !prevKeyZ && !st.chatOpen && !G.state.paused) {
+      if (cover.on) coverExit();
+      else if (can) {
+        var f = coverFind(st);
+        if (f) {
+          cover.on = true; cover.t = 0; cover.kind = f.kind; cover.ref = f.ref; cover.nx = f.nx; cover.nz = f.nz; cover.sx = f.sx; cover.sz = f.sz;
+          P.inCover = true; st.inCover = true; emit('coverChanged', { on: true, kind: f.kind });
+        }
+      }
+    }
+    prevKeyZ = zDown;
+    if (cover.on) {
+      cover.t += dt;
+      var mv = keys.KeyW || keys.KeyA || keys.KeyS || keys.KeyD || keys.ShiftLeft || keys.ShiftRight || keys.Space;
+      if (!can || (mv && cover.t > 0.2)) coverExit();
+      else if (cover.kind === 'veh') {
+        var v = cover.ref, dx = st.pos.x - v.pos.x, dz = st.pos.z - v.pos.z, d = Math.sqrt(dx * dx + dz * dz);
+        if (!v.pos || d > (v.radius || 2) + 1.6 || d < 0.1) coverExit(); else { cover.nx = dx / d; cover.nz = dz / d; }
+      } else if (cover.t < 0.4) {
+        var k = Math.min(1, dt * 12); st.pos.x += (cover.sx - st.pos.x) * k; st.pos.z += (cover.sz - st.pos.z) * k;
+      }
+      if (cover.on) st.yaw += angDiff(Math.atan2(cover.nx, cover.nz), st.yaw) * Math.min(1, dt * 10);
+    }
+    cover.amt += ((cover.on ? 1 : 0) - cover.amt) * Math.min(1, dt * 7);
+    if (!cover.on && cover.amt < 0.01) cover.amt = 0;
+  }
+  function coverPost(dt) {   // after P.aiming is known: peek out only while aiming a gun
+    var W = WDEFS[wIndex];
+    var want = cover.on && P.aiming && W.kind === 'gun' ? 1 : 0;
+    cover.peek += (want - cover.peek) * Math.min(1, dt * 9);
+  }
+  function coverPose(ch) {
+    var T = ch.T, a = cover.amt * (1 - 0.5 * cover.peek), b = 1 - a;
+    ch.grounded = true; ch.moving = false;
+    T.legLx = T.legLx * b - 1.25 * a; T.legRx = T.legRx * b - 1.0 * a;
+    T.kneeL = T.kneeL * b + 2.3 * a; T.kneeR = T.kneeR * b + 2.0 * a;
+    T.lean += 0.22 * a; T.headX += 0.1 * a; T.hipSway *= b; T.hipShift *= b; T.hipYaw *= b;
+  }
+  var ATTACK_RE = { cop: 1, gang: 1, ped: 1, net: 1 };
+  function coverAttacker(src, px, pz) {
+    var st = G.state, best = null, bd = 1e9, i, o, d2, lim = 70 * 70;
+    function scan(arr, f) {
+      if (!arr) return;
+      for (var j = 0; j < arr.length; j++) {
+        var q = arr[j]; if (!q || !q.pos || q.alive === false || (f && !f(q))) continue;
+        var dx = q.pos.x - px, dz = q.pos.z - pz, d = dx * dx + dz * dz;
+        if (d < bd && d < lim) { bd = d; best = q.pos; }
+      }
+    }
+    if (src === 'cop') { scan(st.cops); scan(st.vehicles, function (q) { return q.isCop || q.driver === 'cop'; }); scan(st.helis); }
+    else if (src === 'net') { var np = G.net && G.net.players; if (np) for (var k in np) scan([np[k]], function (q) { return !q._hidden && !q.dead; }); }
+    else scan(st.peds, function (q) { return q.gang || q.hostile || q.state === 'attack'; });
+    return best;
+  }
+  function coverReduce(n, src) {
+    if (!cover.on || cover.amt < 0.6 || cover.peek > 0.5 || !(n > 0) || !ATTACK_RE[src]) return n;
+    var st = S(); if (!st) return n;
+    var a = coverAttacker(src, st.pos.x, st.pos.z); if (!a) return n;
+    var dx = a.x - st.pos.x, dz = a.z - st.pos.z, d = Math.sqrt(dx * dx + dz * dz);
+    if (d < 2.5 || Math.abs((a.y || 0) - st.pos.y) > 8) return n;
+    if ((dx * -cover.nx + dz * -cover.nz) / d < 0.342) return n;   // within ±70° of the cover's front
+    P.coverBlocked = (P.coverBlocked | 0) + 1;
+    return n * 0.5;
+  }
 
   // ---------- shooting ----------
   function aimSetup() {
@@ -1789,10 +1944,10 @@
       emit('hit', { pos: endP.clone(), target: null, weapon: W.id });
     }
   }
-  function muzzleFlash(W) {
-    flashGroup.visible = true; flashGroup.scale.setScalar(W.flash || 1);
+  function muzzleFlash(W, sil) {
+    flashGroup.visible = true; flashGroup.scale.setScalar((W.flash || 1) * (sil ? 0.4 : 1));
     flashGroup.rotation.y = Math.random() * 6.28;
-    flashLight.intensity = 2.5 * Math.min(2, W.flash || 1); flashT = 0.05; flashLight.position.copy(mp);
+    flashLight.intensity = 2.5 * Math.min(2, W.flash || 1) * (sil ? 0.35 : 1); flashT = 0.05; flashLight.position.copy(mp);
   }
   var ejectT = 0, ejectCol = 0xc9a14a;
   function doEject() {
@@ -1806,14 +1961,16 @@
     var scopedNow = P.scoped && scopeAmt > 0.8, spread = W.spread;
     if (W.cls === 'sniper' && !scopedNow) spread = 0.05;
     if (!P.aiming && W.kind === 'gun') spread *= 1.5;
+    var att = attOf(W), sil = !!att.sup;
+    if (att.sight && P.aiming) spread *= 0.6;
     for (var i = 0; i < W.pellets; i++) {
       pdir.copy(aimDir);
       if (spread > 0) pdir.addScaledVector(camR, (Math.random() - 0.5) * 2 * spread).addScaledVector(camU, (Math.random() - 0.5) * 2 * spread).normalize();
       traceShot(W, pdir);
     }
-    muzzleFlash(W);
-    for (var q = 0; q < (W.cls === 'rifle' || W.cls === 'sniper' ? 2 : 1); q++) spawnPuff(mp.x, mp.y, mp.z, 0.12, 0xd8d8d8);
-    emit('shoot', { pos: mp.clone(), dir: aimDir.clone(), weapon: W.id });
+    muzzleFlash(W, sil);
+    for (var q = 0; q < (sil ? 0 : (W.cls === 'rifle' || W.cls === 'sniper' ? 2 : 1)); q++) spawnPuff(mp.x, mp.y, mp.z, 0.12, 0xd8d8d8);
+    emit('shoot', { pos: mp.clone(), dir: aimDir.clone(), weapon: W.id, silenced: sil });
     P.pitch = clamp(P.pitch + W.recoil * (scopedNow ? 0.5 : 1), -1.2, 1.0);
     P.camYaw += (Math.random() - 0.5) * W.recoil * 0.8;
     kick = 1; shotRecent = 1.5; lastCombat = G.state.time || 0;
@@ -2240,6 +2397,7 @@
   // ---------- death / respawn ----------
   function die() {
     var st = S();
+    if (cover.on) coverExit();
     P.dead = true; deadT = 3; st.alive = false; st.hp = 0; st.armor = 0; st.regen = false;
     deathPos = { x: st.pos.x, z: st.pos.z };
     cancelActions(); punchT = 0; closeWheel(false); flashBlind = 0; flashOverlay(0);
@@ -2639,14 +2797,17 @@
     } else {
       var by = st.pos.y + 1.55;
       if (swimming) by = Math.max(by, waterLevel() + 0.85);
+      if (cover.amt > 0.001) by -= 0.5 * cover.amt * (1 - 0.7 * cover.peek);
       camBase.set(st.pos.x, by, st.pos.z);
       tdist = P.aiming ? 2.2 : (swimming ? 4.2 : 4.6 + sprintAmt * 0.5);
       tfov = (P.aiming ? 50 : 70) + sprintAmt * 9;
       tsh = P.aiming ? 0.7 : 0.25;
+      if (cover.amt > 0.001) tsh += (0.45 + 0.35 * cover.peek) * cover.amt;
+      if (P.aiming && attOf(W).sight && W.kind === 'gun') tfov *= 0.8;
       if (P.dead) tdist = 5 + (3 - Math.max(0, deadT)) * 0.8;
       if (scopeAmt > 0.01) {
         tdist = tdist * (1 - scopeAmt) + 0.04 * scopeAmt; tsh *= (1 - scopeAmt);
-        tfov = tfov * (1 - scopeAmt) + (70 / (W.zoom || 4)) * scopeAmt;
+        tfov = tfov * (1 - scopeAmt) + (70 / ((W.zoom || 4) * (attOf(W).sight ? 1.3 : 1))) * scopeAmt;
       }
     }
     var ks = Math.min(1, dt * 8);
@@ -2933,6 +3094,7 @@
       }
     }
     prevKeyC = cDown;
+    coverUpdate(dt, st, keys, !st.vehicle && !swimming && !trav && !P.dead && !sw.active && !phoneOpen && !wheel.open && onGround && st.alive !== false);
 
     var fDown = !!keys.KeyF;
     if (fDown && !prevKeyF && G.vehicle && !sw.active && !trav) {
@@ -2945,6 +3107,7 @@
 
     P.aiming = !!(P.rmb || inp.rightDown) && !st.vehicle && !swimming && !trav && !sw.active && !phoneOpen && !wheel.open;
     var W = WDEFS[wIndex];
+    coverPost(dt);
     P.scoped = W.cls === 'sniper' && P.aiming && !P.reloading && boltT < 0.45 && !st.vehicle;
     st.scoped = P.scoped;
     scopeAmt += ((P.scoped ? 1 : 0) - scopeAmt) * Math.min(1, dt * 10);
@@ -3144,6 +3307,7 @@
 
       // animate
       poseActive(act, dt, speed, airborne, st, now);
+      if (cover.amt > 0.01 && !airborne && !swimming && !trav) coverPose(act);
       applyPose(act, dt);
       if (swimming && !trav) {
         var hzn = clamp(act.C.bodyRx / 1.3, 0, 1);
@@ -3190,6 +3354,12 @@
     boomLight = new THREE.PointLight(0xffaa44, 0, 60); G.scene.add(boomLight);
     CH.jason.wIndex = 1;
     loadArms();
+    for (var ai = 0; ai < WDEFS.length; ai++) applyAttach(WDEFS[ai]);
+    var dmgOrig = G.damagePlayer;
+    if (dmgOrig && !dmgOrig._cover) {
+      var dmgWrap = function (n, src) { /* absorbDamage is applied by the wrapped function */ return dmgOrig.call(G, coverReduce(n, src), src); };
+      dmgWrap._cover = true; dmgWrap._v7 = true; G.damagePlayer = dmgWrap;
+    }
     setWeapon(1, true);
     applyShadowSettings();
     refreshWheelSlots();

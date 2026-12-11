@@ -20,7 +20,7 @@
   // v4 key summary (ARCHITECTURE.md)
   var KEYS = [['W A S D', '移動 / 開車'], ['SHIFT', '奔跑'], ['空白鍵', '跳躍 / 手煞車'], ['滑鼠', '轉動視角'],
     ['左鍵 / E', '開槍'], ['右鍵', '瞄準'], ['1-4 / 滾輪', '切換武器'], ['按住 Q', '武器輪盤（慢動作）'], ['R', '換彈'],
-    ['F', '上車 / 下車'], ['G', '互動（商店、安全屋存檔、搶劫）'], ['C', '切換角色'], ['↑', '手機'],
+    ['F', '上車 / 下車'], ['G', '互動（商店、安全屋存檔、搶劫）'], ['C', '切換角色'], ['Z', '進出掩體（靠近矮牆／車輛）'], ['↑', '手機'],
     ['N', '切換電台'], ['M', '音樂靜音'], ['T', '快轉時間（單人）'], ['TAB', '按住：看地圖'], ['ESC / P', '暫停'],
     ['F3', '效能數據'], ['F4', '畫質切換'], ['H', '按喇叭'], ['Q / Z', '方向燈（駕駛時）'],
     ['Y', '互動（路人、販賣機、提款機）'], ['I', '背包'], ['ENTER', '聊天（連線時）'], ['B', '按住：計分板（連線時）']];
@@ -2883,12 +2883,19 @@
         items.push({ sec: SLOT_ZH[si] });
         grp.forEach(function (w) { items.push({ w: w }); });
       });
+      var attSec = false;
+      wl.forEach(function (w) {
+        if (!w.owned || !w.canAttach || !pl || typeof pl.attachmentList !== 'function') return;
+        if (!attSec) { items.push({ sec: '武器附件（買了永久裝上）' }); attSec = true; }
+        pl.attachmentList(w.id).forEach(function (a) { items.push({ att: { wid: w.id, wname: w.name, type: a.type, name: a.name, desc: a.desc, price: a.price, owned: a.owned } }); });
+      });
       items.push({ sec: '彈藥與裝備' });
       items.push({ ammoAll: true });
       ['armor', 'lockpick'].forEach(function (id) { items.push({ item: id }); });
     }
     function rowHtml(it) {
       if (it.sec) return '<span class="v8-sec" style="margin:0">' + it.sec + '</span>';
+      if (it.att) { var at = it.att; return '<span class="nm">' + esc(at.wname) + '　' + esc(at.name) + '<small>' + esc(at.desc) + (at.owned ? ' · 已裝上' : '') + '</small></span><span class="pr">' + (at.owned ? '已擁有' : '$' + fmt(sv.adj(at.price))) + '</span>'; }
       if (it.ammoAll) return '<span class="nm">補滿全部彈藥<small>所有持有的武器</small></span><span class="pr">$' + fmt(sv.adj(200)) + '</span>';
       if (it.item) { var m = sv.items[it.item]; return '<span style="font-size:20px">' + m.ic + '</span><span class="nm">' + esc(m.name) + '<small>' + esc(m.desc) + ' · 持有 ' + sv.invCount(it.item) + '</small></span><span class="pr">$' + fmt(sv.adj(m.price)) + '</span>'; }
       var w = it.w, own = !!w.owned, price = own ? Math.max(20, Math.round((w.price || 100) * 0.15)) : (w.price || 0);
@@ -2907,11 +2914,12 @@
     function mark() { for (var i = 0; i < rows.length; i++) rows[i].classList.toggle('sel', i === idx && !items[i].sec); if (rows[idx]) scrollSel(listEl, idx); }
     function move(d) { var n = items.length, i = idx; for (var k = 0; k < n; k++) { i = (i + d + n) % n; if (!items[i].sec) break; } idx = i; mark(); }
     function priceOf(it) {
+      if (it.att) return sv.adj(it.att.price);
       if (it.ammoAll) return sv.adj(200); if (it.item) return sv.adj(sv.items[it.item].price);
       var w = it.w, own = !!w.owned; return sv.adj(own ? Math.max(20, Math.round((w.price || 100) * 0.15)) : (w.price || 0));
     }
-    function nameOf(it) { return it.ammoAll ? '補滿全部彈藥' : it.item ? sv.items[it.item].name : (it.w.owned ? it.w.name + ' 彈藥' : it.w.name); }
-    function ask() { var it = items[idx]; if (!it || it.sec) return; confirm = it; showConfirm(); }
+    function nameOf(it) { if (it.att) return it.att.wname + ' ' + it.att.name; return it.ammoAll ? '補滿全部彈藥' : it.item ? sv.items[it.item].name : (it.w.owned ? it.w.name + ' 彈藥' : it.w.name); }
+    function ask() { var it = items[idx]; if (!it || it.sec) return; if (it.att && it.att.owned) { msgEl.textContent = '已經裝上了'; msgEl.className = 'v8-msg bad'; return; } confirm = it; showConfirm(); }
     var cfEl;
     function showConfirm() {
       if (!cfEl) return;
@@ -2922,9 +2930,15 @@
     function doBuy() {
       var it = confirm; confirm = null; showConfirm(); if (!it) return;
       var cost = priceOf(it);
+      if (it.att && pl && pl.hasAttachment && pl.hasAttachment(it.att.wid, it.att.type)) { msgEl.textContent = '已經裝上了'; msgEl.className = 'v8-msg bad'; render(false); return; }
       if (moneyNow() < cost) { msgEl.textContent = '金額不足'; msgEl.className = 'v8-msg bad'; return; }
       var ok = false, msg = '';
-      if (it.ammoAll) { ok = sv.refillAmmo(200); msg = ok ? '彈藥已補滿' : ''; }
+      if (it.att) {
+        if (pl && typeof pl.giveAttachment === 'function') {
+          if (sv.spend(cost, 'weapon')) { var fit = false; try { fit = pl.giveAttachment(it.att.wid, it.att.type); } catch (e) { fit = false; } if (fit) { ok = true; msg = '已裝上：' + it.att.wname + ' ' + it.att.name + '  -$' + cost; } else { addMoneyU(cost); msg = '無法安裝，已退款'; } }
+        } else msg = '附件系統尚未就緒';
+      }
+      else if (it.ammoAll) { ok = sv.refillAmmo(200); msg = ok ? '彈藥已補滿' : ''; }
       else if (it.item) { var r = sv.buyItem(it.item, 1, false); ok = r.ok; msg = r.msg; }
       else {
         var w = it.w;
@@ -3211,7 +3225,7 @@
         W.items.push(w);
         var cell = $('div', null, 'cell' + (w.id === curId ? ' cur' : ''), col), cv = $('canvas', null, '', cell); cv.width = 120; cv.height = 56;
         try { drawGunShape(cv.getContext('2d'), w.id); } catch (e) { }
-        $('div', null, '', cell, esc(w.name || w.id)); $('div', null, '', cell, '<span style="color:#ffb36b">' + esc(ammoOf(w)) + '</span>');
+        $('div', null, '', cell, esc(w.name || w.id)); $('div', null, '', cell, '<span style="color:#ffb36b">' + esc(ammoOf(w)) + '</span>' + (w.attTxt ? ' <span style="color:#7fe0ff;font-size:11px" title="附件">[' + esc(w.attTxt) + ']</span>' : ''));
       });
     });
     W.cells = inn.querySelectorAll('.cell');
@@ -3236,6 +3250,8 @@
     if (V8U.repT > 0) { V8U.repT -= rdt; if (V8U.repT <= 0 && V8U.repEl) V8U.repEl.className = ''; }
     if (V8U.bubbleT > 0) { V8U.bubbleT -= rdt; if (V8U.bubbleT <= 0 && V8U.bubble) V8U.bubble.classList.remove('on'); }
     // scope
+    if (!V8U.cvr) { V8U.cvr = $('div', 'v8-cover', '', root, '🛡 掩體 <small style="opacity:.7">Z 離開</small>'); V8U.cvr.style.cssText = 'position:absolute;left:50%;bottom:21%;transform:translateX(-50%);display:none;padding:4px 12px;border-radius:16px;background:rgba(10,8,24,.82);border:1px solid #7fe0ff;color:#7fe0ff;font:800 14px ' + FFX + ';z-index:20;pointer-events:none;'; }
+    var cvOn = !!p.inCover && p.alive !== false && !p.vehicle; if (cvOn !== V8U.cvrOn) { V8U.cvrOn = cvOn; V8U.cvr.style.display = cvOn ? 'block' : 'none'; }
     var sc = !!p.scoped && p.alive !== false && !p.vehicle; v8Scope(sc); if (sc && el.cross) el.cross.classList.remove('on');
     // interaction scan
     V8U.niT -= rdt;

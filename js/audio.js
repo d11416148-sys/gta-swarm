@@ -154,6 +154,15 @@
     if (!ctx) return;
     var k = weaponKind(e);
     if (k === 'flame' || k === 'swing') return;
+    if (e && e.silenced && k !== 'punch' && k !== 'rocket' && k !== 'glauncher') {   // v8.5 消音器：悶、小聲、短
+      var ssp = spatial(e.pos, 0.25, false, null, 0.3); if (!ssp) return;
+      var so = ssp.node, big = k === 'shotgun' || k === 'sniper' || k === 'rifle';
+      noiseBurst(so, big ? 0.14 : 0.09, 'lowpass', big ? 1700 : 2300, 260, big ? 0.38 : 0.3);
+      noiseBurst(so, 0.03, 'bandpass', 3200, 1800, 0.07);
+      thump(so, big ? 120 : 170, 55, 0.07, big ? 0.3 : 0.2, 'triangle');
+      thump(so, 900, 420, 0.02, 0.1, 'square', 0.03);   // 機匣喀嗒聲
+      return;
+    }
     var heavy = k === 'shotgun' || k === 'sniper' || k === 'rocket' || k === 'glauncher';
     var sp = spatial(e && e.pos, heavy ? 1 : 0.4, heavy); if (!sp) return;
     var o = sp.node;

@@ -3394,6 +3394,8 @@
     var pp = ppos();
     var sp = (d && d.pos) || pp;
     var witness = false, i, o, lw = (d && LOUD_W[d.weapon]) || 1;
+    var quiet = !!(d && d.silenced);   // v8.5 消音器：只有很近的人才會察覺
+    if (quiet) lw *= 0.3;
     birdScare.x = sp.x; birdScare.z = sp.z; birdScare.t = clock;
     for (i = 0; i < S.peds.length; i++) {
       o = S.peds[i];
@@ -3402,12 +3404,12 @@
       if (o.gang && d2 < 30 * 30) { provokeGang(o, true); continue; }
       if (d2 < 35 * 35 * lw * lw) {
         scare(o, sp.x, sp.z, rand(5, 9), true);
-        if (dist2(o.pos.x, o.pos.z, pp.x, pp.z) < 30 * 30) witness = true;
+        if (dist2(o.pos.x, o.pos.z, pp.x, pp.z) < (quiet ? 144 : 900)) witness = true;
       }
     }
     for (i = 0; i < S.cops.length; i++) {
       o = S.cops[i];
-      if (o.alive && dist2(o.pos.x, o.pos.z, pp.x, pp.z) < 60 * 60) witness = true;
+      if (o.alive && dist2(o.pos.x, o.pos.z, pp.x, pp.z) < (quiet ? 400 : 3600)) witness = true;
     }
     if (witness && crimeCool <= 0) { crimeCool = 2.5; crime(1); }
     chaos('shooting', sp.x, sp.z);
