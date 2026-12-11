@@ -589,6 +589,7 @@
   function startMission(id) {
     var m = resolveMission(id);
     if (!m) { feed('未知任務'); return false; }
+    if (inInterior()) { feed('先離開室內'); return false; }
     if (run) { feed('請先完成「' + run.def.title + '」'); return false; }
     if (ACT) { feed('請先結束「' + ACT.title + '」'); return false; }
     if (!isAvailable(m)) { feed('「' + m.title + '」尚未解鎖'); return false; }
@@ -752,6 +753,8 @@
     if (!st.running && st.running !== undefined) return null;
     if (P().alive === false) return null;
     if (rob) return rob.phase === 'bag' ? '待在附近，正在裝錢' : '持續瞄準店員';
+    if (inInterior()) return onFoot() ? interiorPrompt() : null;
+    if (onFoot() && itWorld()) { var ep = itEntryPrompt(); if (ep) return ep; }
     if (story.failed && !run && now() < retryUntil) return 'G  重試任務：' + (BY_ID[story.failed.id] || {}).title;
     if (!onFoot()) return null;
     var n = nearestDoor(); if (!n) return null;
@@ -759,6 +762,7 @@
     if (n.kind === 'house') return (wanted() > 0 ? '先甩掉警察才能使用安全屋' : 'G  存檔 / 睡覺 - ' + houseName(n.o)) + '  |  ' + HEAL_LINE;
     var s = n.o, info = SHOP_INFO[s.type] || {};
     if (s.type === 'bank') return null;
+    if (itHas(s.def && s.def.id)) return { key: 'F', text: '走到店門口按 F 進入：' + shopLabel(s) };
     if (s.type === 'clothes') return 'G  進入試衣間（試穿免費）- ' + shopLabel(s) + (info.rob ? '  |  右鍵瞄準店員可搶劫' : '') + '  |  ' + HEAL_LINE;
     if (s.type === 'gun') return 'G  槍械商店 - ' + shopLabel(s) + '  |  ' + HEAL_LINE;
     return 'G  ' + (info.buy || '購物') + ' - ' + shopLabel(s) + (info.rob ? '  |  右鍵瞄準店員可搶劫' : '') + '  |  ' + HEAL_LINE;
@@ -766,7 +770,7 @@
   function interact() {
     if (P().alive === false || S().uiModal) return false;
     if (story.failed && !run && now() < retryUntil && !(onFoot() && nearestDoor())) return retry();
-    if (!onFoot()) return false;
+    if (!onFoot() || inInterior()) return false;
     var n = nearestDoor();
     if (!n) { if (story.failed && !run && now() < retryUntil) return retry(); return false; }
     if (n.kind === 'clinic') return buyMedkit();
@@ -775,6 +779,7 @@
   }
   function pay(n) { if ((P().money || 0) < n) { feed('錢不夠（需要 $' + n + '）'); return false; } addMoney(-n); return true; }
   function buyAt(s) {
+    if (itHas(s.def && s.def.id) && !inInterior()) { feed('請先走進店內（按 F 進入）'); return false; }
     if (s.type === 'convenience' || s.type === 'gas' || s.type === 'gun' || s.type === 'clothes') return openShopUI(s);
     feed(shopName(s) + '已打烊'); return false;
   }
@@ -821,6 +826,7 @@
     if (!raw) return false;
     var d; try { d = JSON.parse(raw); } catch (e) { return false; }
     if (!d || typeof d !== 'object') return false;
+    itForceOutside(false); delete d.interior;
     P().money = Math.max(0, d.money | 0); emit('moneyChanged', { money: P().money });
     story.completed = (d.completed || []).filter(function (id) { return !!BY_ID[id]; });
     story.storyComplete = !!d.storyComplete;
@@ -1323,6 +1329,7 @@
   function startActivity(id) {
     var def = defOf(id); if (!def) return false;
     if (ACT && ACT.id === id) return abortActivity();
+    if (inInterior()) { feed('先離開室內'); return false; }
     var why = whyNot(def); if (why) { feed(why); return false; }
     var ok = false;
     try {
@@ -1572,7 +1579,7 @@
     flashlight: { name: '手電筒', price: 40, desc: '開關手電筒（夜間照明）', ic: '🔦' }
   };
   var ITEM_ORDER = ['drink', 'snack', 'medkit', 'armor', 'lockpick', 'flashlight'];
-  var STORE_STOCK = { convenience: ['drink', 'snack', 'medkit', 'flashlight'], gas: ['drink', 'snack', 'flashlight'], gun: ['armor', 'lockpick'] };
+  var STORE_STOCK = { convenience: ['drink', 'snack', 'medkit', 'flashlight'], gas: ['drink', 'snack', 'flashlight'], gun: ['armor', 'lockpick'], cafe: ['drink', 'snack'] };
 
   function rep() { var p = P(); if (typeof p.rep !== 'number') p.rep = 0; return p.rep; }
   function addRep(n, why) {
@@ -2031,6 +2038,156 @@
     G.on('playerDied', function () { if (V8.flashOn) setFlash(false); });
   }
 
+  /* ================================================================== v8.1: enterable interiors ==================================================================
+     Contract-driven and tolerant: if Game.world.enterInterior / interiors are missing the old "open shop at the door" flow still works. */
+  var IT = { busy: false, id: null };
+  var IT_DOOR_R = 2.8, IT_EXIT_R = 2.4, IT_Y_R = 2.0;
+  function itWorld() { var w = G.world; return (w && typeof w.enterInterior === 'function' && typeof w.exitInterior === 'function') ? w : null; }
+  function itList() { var w = G.world; return (w && w.interiors && w.interiors.length) ? w.interiors : []; }
+  function itById(id) { var l = itList(); for (var i = 0; i < l.length; i++) if (l[i].id === id) return l[i]; return null; }
+  function itCurId() {
+    var st = S(), id = st.interior || null;
+    if (!id && G.world && typeof G.world.currentInterior === 'function') { try { id = G.world.currentInterior() || null; } catch (e) { id = null; } }
+    return id;
+  }
+  function inInterior() { return !!itCurId(); }
+  function itName(it) { return (it && (it.nameZh || it.name)) || '店內'; }
+  function itHas(id) { return !!(itWorld() && itById(id)); }
+  function itNearestDoor() {
+    var w = itWorld(); if (!w || inInterior()) return null;
+    var l = itList(), pp = P().pos, best = null, bd = IT_DOOR_R * IT_DOOR_R;
+    for (var i = 0; i < l.length; i++) { var d = l[i].doorOutside; if (!d) continue; var dd = d2(pp.x, pp.z, d.x, d.z); if (dd < bd) { bd = dd; best = l[i]; } }
+    return best;
+  }
+  // zone inside the current interior: counter / wardrobe / bed (Y) and exit (F)
+  function itZone() {
+    var id = itCurId(); if (!id) return null;
+    var it = itById(id); if (!it) return null;
+    var pp = P().pos, z = { it: it, y: null, exit: false }, bd = IT_Y_R * IT_Y_R;
+    var cand = [['counter', it.counter], ['wardrobe', it.wardrobe], ['bed', it.bed]];
+    for (var i = 0; i < cand.length; i++) { var c = cand[i][1]; if (!c) continue; var dd = d2(pp.x, pp.z, c.x, c.z); if (dd < bd) { bd = dd; z.y = cand[i][0]; } }
+    if (it.exit && d2(pp.x, pp.z, it.exit.x, it.exit.z) < IT_EXIT_R * IT_EXIT_R) z.exit = true;
+    return z;
+  }
+  function itClearInput() { if (G.input) { G.input.keys = {}; G.input.mouseDown = false; G.input.rightDown = false; } }
+  function itTransition(mid) {
+    IT.busy = true;
+    var finish = function () { IT.busy = false; };
+    if (G.ui && typeof G.ui.fade === 'function') { try { G.ui.fade(mid, finish); return; } catch (e) { } }
+    try { mid(); } catch (e2) { }
+    finish();
+  }
+  function itEnter(it) {
+    var w = itWorld(); if (!w || !it || IT.busy) return false;
+    if (wanted() > 0) { feed('先甩掉警察'); return false; }
+    if (!onFoot()) return false;
+    itTransition(function () {
+      if (wanted() > 0 || !onFoot()) return;
+      var ok = false; try { ok = w.enterInterior(it.id) !== false; } catch (e) { ok = false; }
+      if (!ok) { feed('這裡暫時進不去'); return; }
+      itClearInput();
+      itOnEntered(it.id);
+    });
+    return true;
+  }
+  function itExit() {
+    var w = itWorld(); if (!w || IT.busy || !inInterior()) return false;
+    itTransition(function () { try { w.exitInterior(); } catch (e) { } itClearInput(); itOnExited(); });
+    return true;
+  }
+  function itOnEntered(id) {
+    var it = itById(id), st = S(); IT.id = id; st.interior = id;
+    // multiplayer: broadcast the door position while we are inside (net.js may read player.netPos; otherwise this is informational)
+    if (it && it.doorOutside) P().netPos = { x: it.doorOutside.x, z: it.doorOutside.z, yaw: it.doorOutside.yaw || 0 };
+  }
+  function itOnExited() { IT.id = null; S().interior = null; P().netPos = null; }
+  // leave an interior without moving the player (used when respawn / load already decided where we are)
+  function itForceOutside(keepPos) {
+    if (!inInterior()) { if (S().interior) S().interior = null; P().netPos = null; return; }
+    var p = P(), kx = p.pos.x, kz = p.pos.z, ky = p.pos.y, kyaw = p.yaw;
+    var w = itWorld(); if (w) { try { w.exitInterior(); } catch (e) { } }
+    if (keepPos && p.pos) { p.pos.x = kx; p.pos.z = kz; if (ky != null) p.pos.y = ky; if (kyaw != null) p.yaw = kyaw; }
+    itOnExited();
+  }
+  function itShopDef(it, type) { return { type: type, id: it.id, nameZh: it.nameZh, name: it.nameZh || it.name, def: it, interior: true }; }
+  function itOpenCounter(it) {
+    var k = it.kind;
+    if (k === 'safehouse') return false;
+    var type = k === 'cafe' ? 'cafe' : k;
+    return openShopUI(itShopDef(it, type));
+  }
+  function itOpenWardrobe(it) {
+    var ui = G.ui;
+    if (it.kind === 'clothes') { if (ui && ui.openTryOn) { ui.openTryOn(itShopDef(it, 'clothes')); return true; } feed('試衣間暫時無法使用'); return false; }
+    if (ui && ui.openTryOn) { ui.openTryOn(itShopDef(it, 'clothes'), { ownedOnly: true, wardrobe: true }); return true; }
+    feed('衣櫃暫時無法使用'); return false;
+  }
+  function itSleep(it) {
+    if (wanted() > 0) { feed('先甩掉警察'); return false; }
+    if (IT.busy) return false;
+    itTransition(function () {
+      var st = S(), online = !!(st.net && st.net.status === 'online');
+      if (!run && !online) { st.timeOfDay = 0.3; emit('timeSkipped', { timeOfDay: 0.3, sleep: true }); }
+      P().hp = P().maxHp || 100;
+      var ok = save();
+      banner(ok ? '已存檔' : '早安', itName(it) + (online ? '' : ' · 你睡到天亮'), '#4be3a0');
+    });
+    return true;
+  }
+  // Y key (called by ui.js first). returns true when an interior action consumed the key.
+  function interiorUse() {
+    if (!inInterior() || IT.busy || P().alive === false || S().uiModal) return false;
+    var z = itZone(); if (!z || !z.y) return false;
+    var it = z.it;
+    if (z.y === 'counter') return itOpenCounter(it) || true;
+    if (z.y === 'wardrobe') return itOpenWardrobe(it) || true;
+    if (z.y === 'bed') return itSleep(it) || true;
+    return false;
+  }
+  function interiorPrompt() {
+    var z = itZone(); if (!z) return null;
+    var it = z.it, parts = [], nm = itName(it);
+    if (z.y === 'counter') parts.push('購物 - ' + nm);
+    else if (z.y === 'wardrobe') parts.push(it.kind === 'clothes' ? '試衣間（試穿免費）' : '衣櫃：換衣服');
+    else if (z.y === 'bed') parts.push('睡覺並存檔');
+    if (z.y) { var t = parts[0]; if (z.exit) t += '  |  F  離開'; return { key: 'Y', text: t }; }
+    if (z.exit) return { key: 'F', text: '離開：' + nm };
+    return null;
+  }
+  function onInteriorKey(e) {
+    if (e.code !== 'KeyF') return;
+    var st = S();
+    if (!st.running || st.paused || st.chatOpen || st.uiModal || st.phoneOpen || P().alive === false) return;
+    var t = e.target; if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+    if (!itWorld()) return;
+    if (IT.busy) { e.stopImmediatePropagation(); e.preventDefault(); return; }
+    var swallow = false;
+    if (inInterior()) {
+      swallow = true;
+      if (!e.repeat) { var z = itZone(); if (z && z.exit) itExit(); }
+    } else if (onFoot()) {
+      var it = itNearestDoor();
+      if (it) { swallow = true; if (!e.repeat) itEnter(it); }
+    }
+    if (swallow) { e.stopImmediatePropagation(); e.preventDefault(); }
+  }
+  function itHook() {
+    window.addEventListener('keydown', onInteriorKey, true);
+    if (!G.on) return;
+    G.on('interiorEnter', function (d) { if (d && d.id) itOnEntered(d.id); });
+    G.on('interiorExit', function () { itOnExited(); });
+    G.on('playerRespawn', function () { if (inInterior()) itForceOutside(true); });
+    G.on('busted', function () { if (inInterior()) itForceOutside(true); });
+    G.on('gameLoaded', function () { itForceOutside(false); });
+    G.on('gameReset', function () { itForceOutside(false); });
+  }
+  function itEntryPrompt() {
+    var it = itNearestDoor(); if (!it) return null;
+    if (wanted() > 0) return '先甩掉警察';
+    var isHouse = it.kind === 'safehouse';
+    return { key: 'F', text: '按 F 進入：' + itName(it) + (isHouse ? '  |  G  存檔' : '') };
+  }
+
   /* ------------------------------------------------------------------ module */
   var keyCPrev = false, worldCheckT = 0;
   function init() {
@@ -2045,6 +2202,7 @@
     load();
     v7Init();
     v8Hook();
+    st.interior = st.interior || null; itHook();
   }
   function update(dt) {
     var st = S();
@@ -2104,6 +2262,7 @@
     isActive: function () { return !!run; },
     get shops() { return shops; }, get safehouses() { return houses; }, get stats() { return stats; }, get progress() { return story; },
     get gang() { return gang; },
+    interior: { current: itCurId, zone: itZone, use: interiorUse, prompt: interiorPrompt, enter: itEnter, exit: itExit, busy: function () { return IT.busy; }, forceOutside: itForceOutside },
     v8: { items: ITEMS, itemOrder: ITEM_ORDER, storeStock: STORE_STOCK, invList: invList, invCount: invCount, addItem: addItem, buyItem: buyItem, useItem: useItem,
       rep: rep, addRep: addRep, repTitle: repTitle, priceMul: priceMul, adj: adj, spend: spend,
       ownedOutfits: ownedOutfits, outfitOwned: outfitOwned, buyOutfit: buyOutfit, wearOutfit: wearOutfit, refillAmmo: refillAmmo,

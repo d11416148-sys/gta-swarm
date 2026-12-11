@@ -983,6 +983,17 @@
     var veh = p.vehicle;
     var tgt = veh ? Math.max(0.42, 0.85 - Math.abs(veh.speed || 0) * 0.012) : 0.9;
     MS += (tgt - MS) * Math.min(1, dt * 2.5);
+    if (S().interior) {
+      ctx.clearRect(0, 0, MAP, MAP); ctx.save(); ctx.beginPath(); ctx.arc(MAP_R, MAP_R, MAP_R, 0, Math.PI * 2); ctx.clip();
+      ctx.fillStyle = '#12141b'; ctx.fillRect(0, 0, MAP, MAP);
+      ctx.strokeStyle = 'rgba(255,255,255,.07)'; ctx.lineWidth = 1;
+      for (var gi = 20; gi < MAP; gi += 20) { ctx.beginPath(); ctx.moveTo(gi, 0); ctx.lineTo(gi, MAP); ctx.moveTo(0, gi); ctx.lineTo(MAP, gi); ctx.stroke(); }
+      var inm = ''; var il = (G.world && G.world.interiors) || []; for (var ii = 0; ii < il.length; ii++) if (il[ii].id === S().interior) inm = il[ii].nameZh || il[ii].name || '';
+      ctx.textAlign = 'center'; ctx.fillStyle = '#f2f4fa'; ctx.font = '700 26px ' + FFX; ctx.fillText('室內', MAP_R, MAP_R - 2);
+      ctx.fillStyle = 'rgba(242,244,250,.65)'; ctx.font = '600 12px ' + FFX; ctx.fillText(inm, MAP_R, MAP_R + 18);
+      ctx.fillStyle = '#4be3a0'; ctx.beginPath(); ctx.arc(MAP_R, MAP_R + 40, 4, 0, Math.PI * 2); ctx.fill();
+      ctx.restore(); return;
+    }
     var theta = H.theta, px = p.pos.x, pz = p.pos.z, ms = MS;
     var flash = ((nowMs() / 220) | 0) % 2;
 
@@ -1360,6 +1371,7 @@
     if (!txt) { el.iprompt.classList.remove('on'); return; }
     var m = /^\s*([A-Z])\s{1,}(.*)$/.exec(txt), hasKey = true;
     if (m && m[1] === key) txt = m[2];
+    else if ((m = /^按\s*([A-Z])\s+(.*)$/.exec(txt)) && m[1] === key) txt = m[2];
     else if (!/^[A-Z]\b/.test(txt) && typeof ip === 'string') hasKey = false; // status text without key ("Keep aiming...")
     var parts = esc(txt).split('  |  ');
     el.iprompt.innerHTML = (hasKey ? '<span class="kc">' + esc(key) + '</span>' : '<span class="kc dot"></span>') + '<span class="tx">' + parts.join('<i></i>') + '</span>';
@@ -2713,12 +2725,17 @@
     return { list: STUB_OUT.map(function (o, i) { return { id: 'stub' + i, name: o[0], price: o[1], tags: [], col: o[2] }; }), stub: true };
   }
   function outfitCol(o, i) { return o.col || o.color || 'hsl(' + ((i * 47) % 360) + ',60%,55%)'; }
-  function openTryOn(shop) {
+  function openTryOn(shop, opts) {
+    opts = opts || {};
     var sv = v8s(), pl = G.player, ch = (pl && pl.current) || 'lucia', cat = catalogFor(ch), list = cat.list, idx = 0, rowsEl, listEl, priceEl, msgEl, buyBtn, moneyEl;
     var yaw0 = pl ? pl.camYaw : 0, pitch0 = pl ? pl.pitch : 0, rot = 0;
     var cur = null; try { cur = (pl && pl.getOutfits && pl.getOutfits()[ch]); } catch (e) { }
-    for (var q = 0; q < list.length; q++) if (list[q].id === cur) idx = q;
     function owned(o) { return sv ? sv.outfitOwned(ch, o.id) : false; }
+    if (opts.ownedOnly) {
+      list = list.filter(function (o) { return owned(o) || o.id === cur; });
+      if (!list.length) { addFeed('衣櫃是空的，先去服飾店買衣服'); return false; }
+    }
+    for (var q = 0; q < list.length; q++) if (list[q].id === cur) idx = q;
     function preview(i) {
       var o = list[i]; if (!o) return;
       if (pl && typeof pl.previewOutfit === 'function') { try { pl.previewOutfit(ch, o.id); } catch (e) { } }
@@ -2745,8 +2762,8 @@
     function rotate(d) { rot += d; }
     var ok = mdOpen('tryon', function (wrap) {
       var pn = $('div', null, 'v8-panel', wrap); pn.style.cssText = 'left:22px;top:56%;transform:translateY(-50%);width:340px;max-height:80vh;';
-      moneyEl = $('span', null, 'v8-money', pn, ''); $('h2', null, '', pn, '試衣間');
-      $('div', null, 'sub', pn, esc((shop && (shop.nameZh || shop.name)) || '服飾店') + ' · ' + esc(ch === 'jason' ? '傑斯' : '露娜') + (cat.stub ? ' · 預覽載入中' : '') + ' · 試穿免費，只有按「購買」才會扣款');
+      moneyEl = $('span', null, 'v8-money', pn, ''); $('h2', null, '', pn, opts.wardrobe ? '衣櫃' : '試衣間');
+      $('div', null, 'sub', pn, esc((shop && (shop.nameZh || shop.name)) || (opts.wardrobe ? '安全屋' : '服飾店')) + ' · ' + esc(ch === 'jason' ? '傑斯' : '露娜') + (cat.stub ? ' · 預覽載入中' : '') + (opts.wardrobe ? ' · 只列出已購買的衣服' : ' · 試穿免費，只有按「購買」才會扣款'));
       listEl = $('div', null, 'v8-list', pn); rowsEl = [];
       list.forEach(function (o, i) {
         var r = $('div', null, 'v8-row', listEl, '<span class="v8-sw" style="background:' + outfitCol(o, i) + '"></span><span class="nm">' + esc(o.name) + '</span><span class="pr"></span>');
@@ -3205,7 +3222,8 @@
     V8U.niT -= rdt;
     if (V8U.niT <= 0) {
       V8U.niT = 0.12; var ni = null, pr = null;
-      if (!MD.name && !PH.open && !p.vehicle && p.alive !== false && !S().paused && !S().chatOpen) {
+      var INZ = null; try { var INT2 = G.story && G.story.interior; INZ = INT2 && INT2.current && INT2.current() ? INT2.zone() : null; } catch (e) { INZ = null; }
+      if (!MD.name && !PH.open && !p.vehicle && p.alive !== false && !S().paused && !S().chatOpen && !(INZ && INZ.y)) {
         if (G.ai && typeof G.ai.nearestInteractable === 'function') { try { ni = G.ai.nearestInteractable(3.6) || null; } catch (e) { ni = null; } }
         if (!ni) pr = nearestProp(2.7);
       }
@@ -3222,6 +3240,8 @@
       var s = S();
       if (e.repeat || isTextTarget(e.target) || !s.running || s.paused || s.chatOpen || MD.name || PH.open || (P() && P().alive === false)) return;
       if (e.code === 'KeyY') {
+        var INT = G.story && G.story.interior;
+        if (INT && INT.current && INT.current() && INT.use()) { e.preventDefault(); return; }
         if (V8U.ni) { e.preventDefault(); openInteract(V8U.ni); }
         else if (V8U.prop) { e.preventDefault(); openProp(V8U.prop); }
       } else if (e.code === 'KeyI') { e.preventDefault(); openInventory(); }
@@ -3235,7 +3255,12 @@
     if (G.on) {
       G.on('photoRequest', function (d) { takePhoto((d && d.reason) || 'event'); });
       G.on('shopOpen', function (d) {
-        d = d || {}; var t = d.type || (d.shop && d.shop.type) || 'convenience', sh = d.shop || { type: t };
+        d = d || {}; var t = d.type || (d.shop && d.shop.type), sh = d.shop, iid = d.interior && (d.interior.id || d.interior), itd = null;
+        var wl = G.world && G.world.interiors || [];
+        if (iid) { for (var wi = 0; wi < wl.length; wi++) if (wl[wi].id === iid) itd = wl[wi]; if (!t) t = d.kind || (itd && itd.kind); if (!sh && itd) sh = { type: t, id: itd.id, nameZh: itd.nameZh, name: itd.nameZh || itd.name }; }
+        else if (d.shopId && !d.cart && G.world && G.world.enterInterior && !S().interior) { for (var wj = 0; wj < wl.length; wj++) if (wl[wj].id === d.shopId) { addFeed('請先走進店內（按 F 進入）'); return; } }
+        if (t === 'safehouse') return;
+        t = t || 'convenience'; sh = sh || { type: t };
         if (t === 'clothes') openTryOn(sh); else if (t === 'gun') openGunShop(sh); else openStore(sh);
       });
       G.on('playerDied', function () { mdClose(); });
@@ -3792,6 +3817,12 @@
       G.on('socialPost', function (d) { addPost(d); });
       G.on('characterSwitched', function (d) { playWipe((d && d.id) || (G.player && G.player.current)); chipCur = null; });
       G.on('gameReset', function () { refreshMenu(); });
+      G.on('interiorEnter', function (d) {
+        var l = (G.world && G.world.interiors) || [], nm = '', kind = d && d.kind;
+        for (var i = 0; i < l.length; i++) if (d && l[i].id === d.id) { nm = l[i].nameZh || l[i].name || ''; kind = kind || l[i].kind; }
+        var sub = { convenience: '便利商店', gun: '槍械行', clothes: '服飾店', cafe: '咖啡廳', gas: '加油站商店', safehouse: '安全屋' }[kind] || '';
+        banner(esc(nm || '室內'), esc(sub), 2.6);
+      });
     }
     if (S().running) { started = true; hideStart(); startMission(); }
   }
@@ -3848,7 +3879,21 @@
     }
   }
 
+  var FADE = { el: null };
+  function fade(mid, done) {
+    if (!FADE.el) { var f = document.createElement('div'); f.style.cssText = 'position:fixed;left:0;top:0;right:0;bottom:0;background:#000;opacity:0;pointer-events:none;z-index:9500;transition:opacity .22s'; (root || document.body).appendChild(f); FADE.el = f; }
+    var o = FADE.el; o.style.transition = 'opacity .22s'; o.style.opacity = '1';
+    setTimeout(function () {
+      try { if (mid) mid(); } catch (e) { if (window.console) console.error('[ui fade]', e); }
+      setTimeout(function () {
+        o.style.transition = 'opacity .35s'; o.style.opacity = '0';
+        setTimeout(function () { if (done) { try { done(); } catch (e) { } } }, 360);
+      }, 140);
+    }, 240);
+  }
   Game.ui = {
+    fade: fade,
+    openWardrobe: function (shop) { return openTryOn(shop, { ownedOnly: true, wardrobe: true }); },
     banner: banner,
     mission: mission,
     killFeed: addFeed,

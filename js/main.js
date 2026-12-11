@@ -145,6 +145,7 @@
       host.className = low ? 'fx-low' : '';
       var st = G.state, rn = (st.weather && st.weather.rain) || 0;
       var sy = (G.world && G.world.sunDir) ? G.world.sunDir.y : 0.8;
+      if (st.interior) { sy = 0.8; rn = 0; }   // v8.1: 室內不套用日夜／雨色調
       // speed streaks
       var veh = st.player && st.player.vehicle, sp = veh ? Math.abs(veh.speed || 0) : 0;
       var tgt = Math.max(0, Math.min(1, (sp - 24) / 34)); if (veh && veh.type === 'boat') tgt *= 0.6;

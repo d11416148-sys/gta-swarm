@@ -3192,7 +3192,7 @@
     if (level !== 'low' && level !== 'mid' && level !== 'high') level = 'high';
     var st = Game.settings || (Game.settings = {});
     st.quality = level; st.shadows = level !== 'low';
-    if (S.sun) { applySettings(); updateLod(9); }
+    if (S.sun && !INT.cur) { applySettings(); updateLod(9); }
     return level;
   }
 
@@ -3272,6 +3272,991 @@
     }
   }
 
+  // =====================================================================
+  //  v8.1 可進入的室內場景（口袋室內：地圖外 z=3000 一排，進入時隱藏城市、離開時完整還原）
+  // =====================================================================
+  var IZ = 3000, IX0 = -300, IDX = 50;
+  var IKD = {
+    convenience: { W: 14, D: 10, H: 3.4 }, gas: { W: 12, D: 9, H: 3.4 }, gun: { W: 12, D: 9, H: 3.6 },
+    clothes: { W: 14, D: 10, H: 3.6 }, cafe: { W: 12, D: 9, H: 3.5 }, safehouse: { W: 14, D: 10, H: 3.0 }
+  };
+  var INT = { list: [], byId: {}, cur: null, root: null, hid: [], cols: [], q: [], t: 0, M: null, pm: null, tv: null, lights: [], flick: [] };
+  (function genInteriors() {
+    function mk(id, kind, nameZh, name, door, yaw, owner, theme) {
+      var d = IKD[kind], idx = INT.list.length, cx = IX0 + idx * IDX, cz = IZ, hw = d.W / 2, hd = d.D / 2;
+      function L(x, z, yw) { return { x: cx + x, z: cz + z, yaw: yw }; }
+      var r = {
+        id: id, kind: kind, nameZh: nameZh, name: name, owner: owner || null, theme: theme || kind, idx: idx,
+        doorOutside: { x: door.x, z: door.z, yaw: yaw },
+        spawn: L(0, hd - 2.4, Math.PI), exit: { x: cx, z: cz + hd - 0.9 },
+        counter: null, clerk: null, wardrobe: null, bed: null,
+        center: { x: cx, z: cz }, size: { w: d.W, d: d.D, h: d.H },
+        bounds: { minX: cx - hw, maxX: cx + hw, minZ: cz - hd, maxZ: cz + hd }, customers: []
+      };
+      if (kind === 'convenience') { r.counter = L(0, -1.9, Math.PI); r.clerk = L(0, -4.1, 0); r.customers = [L(-1.6, 1.0, 0), L(1.6, 0.5, 0), L(5.8, 1.5, 0)]; }
+      else if (kind === 'gas') { r.counter = L(0, -1.4, Math.PI); r.clerk = L(0, -3.6, 0); r.customers = [L(-1.6, 1.0, 0), L(1.6, 0.5, 0)]; }
+      else if (kind === 'gun') { r.counter = L(0, -1.4, Math.PI); r.clerk = L(0, -3.5, 0); r.customers = [L(-3.5, 1.0, 0), L(3.5, 1.0, 0)]; }
+      else if (kind === 'clothes') { r.counter = L(4.0, 1.4, Math.PI / 2); r.clerk = L(6.05, 1.4, -Math.PI / 2); r.wardrobe = L(2.0, -3.4, Math.PI); r.customers = [L(-3, 2.5, 0), L(-0.5, -1.8, 0), L(3, -0.5, 0)]; }
+      else if (kind === 'cafe') { r.counter = L(0, -1.8, Math.PI); r.clerk = L(0, -3.8, 0); r.customers = [L(-4.2, 1.6, 0), L(4.2, 1.6, 0)]; }
+      else { r.bed = L(3.6, -3.2, Math.PI / 2); r.wardrobe = L(-5.2, -3.8, -Math.PI / 2); }
+      INT.list.push(r); INT.byId[id] = r;
+    }
+    for (var i = 0; i < shops.length; i++) {
+      var s = shops[i];
+      mk(s.id, s.type === 'cafe' ? 'cafe' : s.type, s.nameZh, s.name, s.door, s.counter && typeof s.counter.yaw === 'number' ? s.counter.yaw : 0, null, s.type);
+    }
+    var SY = { lucia_apartment: Math.PI / 2, jason_house: 0, sawgrass_stilt: Math.PI / 2 }, TH = { lucia_apartment: 'lucia', jason_house: 'jason', sawgrass_stilt: 'stilt' };
+    for (var k = 0; k < safehouses.length; k++) {
+      var h = safehouses[k];
+      mk(h.id, 'safehouse', h.nameZh, h.name, h.door, SY[h.id] || 0, h.owner, TH[h.id] || 'lucia');
+    }
+  })();
+
+  // ---------- builders / helpers (no THREE at load) ----------
+  var IB = { M: null, E: null, D: null, G: null, cols: [], cx: 0, cz: 0, rg: null, lights: [], dec: null, rec: null, night: false, tvRect: null };
+  function cellRect(i) { var cx = i % 4, cy = (i / 4) | 0, e = 0.004; return [cx / 4 + e, 1 - (cy + 1) / 4 + e, (cx + 1) / 4 - e, 1 - cy / 4 - e]; }
+  function uvR(R) { return [[R[0], R[1]], [R[2], R[1]], [R[2], R[3]], [R[0], R[3]]]; }
+  function facePts(axis, sg, f, a0, a1, b0, b1) {
+    if (axis === 'x') return sg > 0 ? [[f, b0, a1], [f, b0, a0], [f, b1, a0], [f, b1, a1]] : [[f, b0, a0], [f, b0, a1], [f, b1, a1], [f, b1, a0]];
+    if (axis === 'z') return sg > 0 ? [[a0, b0, f], [a1, b0, f], [a1, b1, f], [a0, b1, f]] : [[a1, b0, f], [a0, b0, f], [a0, b1, f], [a1, b1, f]];
+    return sg > 0 ? [[a0, f, b1], [a1, f, b1], [a1, f, b0], [a0, f, b0]] : [[a0, f, b0], [a1, f, b0], [a1, f, b1], [a0, f, b1]];
+  }
+  // tiled textured/plain rectangle on an axis-aligned plane (axis 'x'|'y'|'z', sg = normal sign)
+  function plane(B, axis, sg, f, a0, a1, b0, b1, cell, col, tw, th, shade) {
+    var plain = !cell, na = 1, nb = 1;
+    if (!plain) { na = Math.max(1, Math.round(Math.abs(a1 - a0) / (tw || 1))); nb = Math.max(1, Math.round(Math.abs(b1 - b0) / (th || tw || 1))); }
+    var R = cellRect(plain ? 0 : cell), uv = uvR(R), nrm = axis === 'x' ? [sg, 0, 0] : (axis === 'y' ? [0, sg, 0] : [0, 0, sg]);
+    for (var i = 0; i < na; i++) for (var j = 0; j < nb; j++) {
+      var pts = facePts(axis, sg, f, a0 + (a1 - a0) * i / na, a0 + (a1 - a0) * (i + 1) / na, b0 + (b1 - b0) * j / nb, b0 + (b1 - b0) * (j + 1) / nb), c;
+      if (shade) { c = []; for (var k = 0; k < 4; k++) c.push(mulc(col, shade(pts[k][0], pts[k][1], pts[k][2]))); } else c = col;
+      B.quad(pts[0], pts[1], pts[2], pts[3], nrm, uv, c);
+    }
+  }
+  function floorShade(x, y, z) { return 0.72 + 0.28 * Math.min(1, y / 0.9); }
+  // closed box (5 faces). mask letters: N(-z) S(+z) E(+x) W(-x) T(top). cell 0/undefined = plain colour.
+  function bx(B, x0, y0, z0, x1, y1, z1, col, cell, tile, mask, colTop) {
+    mask = mask || 'NSEWT'; tile = tile || 1;
+    var sh = (y0 < 0.2 && y1 - y0 > 0.35) ? floorShade : null, T = colTop || col;
+    if (mask.indexOf('S') >= 0) plane(B, 'z', 1, z1, x0, x1, y0, y1, cell, col, tile, tile, sh);
+    if (mask.indexOf('N') >= 0) plane(B, 'z', -1, z0, x0, x1, y0, y1, cell, col, tile, tile, sh);
+    if (mask.indexOf('E') >= 0) plane(B, 'x', 1, x1, z0, z1, y0, y1, cell, col, tile, tile, sh);
+    if (mask.indexOf('W') >= 0) plane(B, 'x', -1, x0, z0, z1, y0, y1, cell, col, tile, tile, sh);
+    if (mask.indexOf('T') >= 0) plane(B, 'y', 1, y1, x0, x1, z0, z1, cell, T, tile, tile, null);
+  }
+  function rv(B, x, y, z, nx, ny, nz, c) { B.p.push(x, y, z); B.n.push(nx, ny, nz); B.c.push(c[0], c[1], c[2]); B.u.push(B.du, B.dv); return B.nv++; }
+  // tapered tube between two points (smooth normals); r0 at p0, r1 at p1
+  function tube(B, x0, y0, z0, x1, y1, z1, r0, r1, seg, col, cap0, cap1) {
+    var dx = x1 - x0, dy = y1 - y0, dz = z1 - z0, L = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-4; dx /= L; dy /= L; dz /= L;
+    var ux, uy, uz; if (Math.abs(dy) < 0.9) { ux = -dz; uy = 0; uz = dx; } else { ux = 0; uy = dz; uz = -dy; }
+    var ul = Math.sqrt(ux * ux + uy * uy + uz * uz) || 1; ux /= ul; uy /= ul; uz /= ul;
+    var vx = dy * uz - dz * uy, vy = dz * ux - dx * uz, vz = dx * uy - dy * ux, base = B.nv, i, a, ca, sa, nx, ny, nz;
+    for (i = 0; i <= seg; i++) {
+      a = i / seg * 6.28319; ca = Math.cos(a); sa = Math.sin(a);
+      nx = ux * ca + vx * sa; ny = uy * ca + vy * sa; nz = uz * ca + vz * sa;
+      rv(B, x0 + nx * r0, y0 + ny * r0, z0 + nz * r0, nx, ny, nz, col);
+      rv(B, x1 + nx * r1, y1 + ny * r1, z1 + nz * r1, nx, ny, nz, col);
+    }
+    for (i = 0; i < seg; i++) { var q = base + i * 2; B.ix.push(q, q + 2, q + 1, q + 1, q + 2, q + 3); }
+    function cap(px, py, pz, r, sgn) {
+      var c0 = rv(B, px, py, pz, dx * sgn, dy * sgn, dz * sgn, mulc(col, 1.08)), b0 = B.nv, k;
+      for (k = 0; k <= seg; k++) { var aa = k / seg * 6.28319, c1 = Math.cos(aa), s1 = Math.sin(aa); rv(B, px + (ux * c1 + vx * s1) * r, py + (uy * c1 + vy * s1) * r, pz + (uz * c1 + vz * s1) * r, dx * sgn, dy * sgn, dz * sgn, col); }
+      for (k = 0; k < seg; k++) { if (sgn > 0) B.ix.push(c0, b0 + k, b0 + k + 1); else B.ix.push(c0, b0 + k + 1, b0 + k); }
+    }
+    if (cap0 !== false && r0 > 0.001) cap(x0, y0, z0, r0, -1);
+    if (cap1 !== false && r1 > 0.001) cap(x1, y1, z1, r1, 1);
+  }
+  function vtube(B, x, y0, z, r0, r1, h, seg, col) { tube(B, x, y0, z, x, y0 + h, z, r0, r1, seg || 10, col, true, true); }
+  function sphere(B, cx, cy, cz, rx, ry, rz, col, sg, rg) {
+    sg = sg || 10; rg = rg || 6; var base = B.nv, i, j;
+    for (i = 0; i <= rg; i++) {
+      var la = -1.5708 + i / rg * 3.14159, cl = Math.cos(la), sl = Math.sin(la);
+      for (j = 0; j <= sg; j++) { var lo = j / sg * 6.28319, nx = cl * Math.cos(lo), nz = cl * Math.sin(lo); rv(B, cx + nx * rx, cy + sl * ry, cz + nz * rz, nx, sl, nz, col); }
+    }
+    for (i = 0; i < rg; i++) for (j = 0; j < sg; j++) { var a = base + i * (sg + 1) + j, b = a + sg + 1; B.ix.push(a, a + 1, b, a + 1, b + 1, b); }
+  }
+  // pleated drape (curtain) in the x-y plane at depth z, folds along x. face +z
+  function drape(B, x0, x1, y0, y1, z, amp, folds, col) {
+    var n = Math.max(8, Math.round(folds * 6)), base = B.nv, i;
+    for (i = 0; i <= n; i++) {
+      var t = i / n, ph = t * folds * 6.28319, x = x0 + (x1 - x0) * t, zz = z + Math.sin(ph) * amp, sl = Math.cos(ph) * amp * folds * 6.28319 / (x1 - x0);
+      var nl = Math.sqrt(1 + sl * sl), sh = 0.78 + 0.22 * Math.cos(ph), c = mulc(col, sh);
+      rv(B, x, y0, zz, -sl / nl, 0, 1 / nl, mulc(c, 0.85)); rv(B, x, y1, zz, -sl / nl, 0, 1 / nl, c);
+    }
+    for (i = 0; i < n; i++) { var q = base + i * 2; B.ix.push(q, q + 2, q + 1, q + 1, q + 2, q + 3); }
+    var b2 = B.nv;
+    for (i = 0; i <= n; i++) {
+      var t2 = i / n, ph2 = t2 * folds * 6.28319, x2 = x0 + (x1 - x0) * t2, z2 = z + Math.sin(ph2) * amp, sl2 = Math.cos(ph2) * amp * folds * 6.28319 / (x1 - x0), nl2 = Math.sqrt(1 + sl2 * sl2), c2 = mulc(col, 0.7 + 0.2 * Math.cos(ph2));
+      rv(B, x2, y0, z2, sl2 / nl2, 0, -1 / nl2, c2); rv(B, x2, y1, z2, sl2 / nl2, 0, -1 / nl2, c2);
+    }
+    for (i = 0; i < n; i++) { var q2 = b2 + i * 2; B.ix.push(q2, q2 + 1, q2 + 2, q2 + 1, q2 + 3, q2 + 2); }
+  }
+  function colB(x0, z0, x1, z1, h, kind) {   // local rect -> world collider
+    var c = { minX: IB.cx + Math.min(x0, x1), maxX: IB.cx + Math.max(x0, x1), minZ: IB.cz + Math.min(z0, z1), maxZ: IB.cz + Math.max(z0, z1), h: h || 2, kind: kind || 'prop', interior: IB.rec.id };
+    IB.cols.push(c); return c;
+  }
+  function addLight(x, y, z, col, inten, dist) { IB.lights.push({ x: x, y: y, z: z, col: col, i: inten, d: dist || 16 }); }
+  function ir() { return IB.rg(); }
+  function irr(a, b) { return a + IB.rg() * (b - a); }
+  function pick(arr) { return arr[Math.floor(IB.rg() * arr.length) % arr.length]; }
+
+  // ---------- decal atlas (per interior, painted with canvas) ----------
+  function Decals() { this.cv = cvs(1024, 512); this.g = this.cv.getContext('2d'); this.x = 0; this.y = 0; this.rowH = 0; }
+  Decals.prototype.add = function (w, h, fn) {
+    if (this.x + w > 1024) { this.x = 0; this.y += this.rowH + 2; this.rowH = 0; }
+    if (this.y + h > 512) { this.over = true; return null; }
+    var r = { x: this.x, y: this.y, w: w, h: h }, g = this.g;
+    g.save(); g.translate(r.x, r.y); g.beginPath(); g.rect(0, 0, w, h); g.clip(); fn(g, w, h); g.restore();
+    this.x += w + 2; this.rowH = Math.max(this.rowH, h);
+    r.uv = [(r.x + 1) / 1024, 1 - (r.y + h - 1) / 512, (r.x + w - 1) / 1024, 1 - (r.y + 1) / 512];
+    return r;
+  };
+  // place a decal rect on a plane: centre (a,b), size (wM,hM); small offset along the normal
+  function dec(rect, axis, sg, f, a, b, wM, hM, bright) {
+    if (!rect) return;
+    var o = f + sg * 0.012, pts = facePts(axis, sg, o, a - wM / 2, a + wM / 2, b - hM / 2, b + hM / 2), v = bright === undefined ? 1 : bright;
+    IB.D.quad(pts[0], pts[1], pts[2], pts[3], axis === 'x' ? [sg, 0, 0] : (axis === 'y' ? [0, sg, 0] : [0, 0, sg]), uvR(rect.uv), [v, v, v]);
+  }
+  var FONT = '"Microsoft JhengHei","PingFang TC","Noto Sans TC","Heiti TC",sans-serif';
+  function css(c) { return '#' + ('000000' + c.toString(16)).slice(-6); }
+  function glowText(g, s, x, y, size, color, glow, weight) {
+    g.font = (weight || 'bold') + ' ' + size + 'px ' + FONT; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.shadowColor = glow || color; g.shadowBlur = size * 0.45; g.fillStyle = color; g.fillText(s, x, y);
+    g.shadowBlur = size * 0.15; g.fillStyle = '#ffffff'; g.globalAlpha = 0.55; g.fillText(s, x, y); g.globalAlpha = 1; g.shadowBlur = 0;
+  }
+  function plainText(g, s, x, y, size, color, align, weight) { g.font = (weight || 'bold') + ' ' + size + 'px ' + FONT; g.textAlign = align || 'center'; g.textBaseline = 'middle'; g.fillStyle = color; g.fillText(s, x, y); }
+  function rrect(g, x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.lineTo(x + w - r, y); g.quadraticCurveTo(x + w, y, x + w, y + r); g.lineTo(x + w, y + h - r); g.quadraticCurveTo(x + w, y + h, x + w - r, y + h); g.lineTo(x + r, y + h); g.quadraticCurveTo(x, y + h, x, y + h - r); g.lineTo(x, y + r); g.quadraticCurveTo(x, y, x + r, y); g.closePath(); }
+  function paintNeonSign(g, w, h, text, col, sub) {
+    g.fillStyle = 'rgba(8,8,14,0.92)'; rrect(g, 3, 3, w - 6, h - 6, 12); g.fill();
+    g.strokeStyle = col; g.lineWidth = 4; g.shadowColor = col; g.shadowBlur = 14; rrect(g, 9, 9, w - 18, h - 18, 10); g.stroke(); g.shadowBlur = 0;
+    glowText(g, text, w / 2, sub ? h * 0.42 : h * 0.5, Math.min(h * 0.5, w / Math.max(3, text.length) * 1.5), col);
+    if (sub) plainText(g, sub, w / 2, h * 0.8, h * 0.17, '#e8e8e8', 'center', 'bold');
+  }
+  function paintPoster(g, w, h, a, b, head, sub) {
+    var gr = g.createLinearGradient(0, 0, w, h); gr.addColorStop(0, a); gr.addColorStop(1, b); g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    g.fillStyle = 'rgba(255,255,255,0.18)'; g.beginPath(); g.arc(w * 0.75, h * 0.35, w * 0.3, 0, 6.3); g.fill();
+    g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(0, h * 0.68, w, h * 0.32);
+    plainText(g, head, w / 2, h * 0.3, w * 0.2, '#ffffff'); plainText(g, sub, w / 2, h * 0.82, w * 0.12, '#ffe9a8');
+    g.strokeStyle = 'rgba(255,255,255,0.8)'; g.lineWidth = 3; g.strokeRect(3, 3, w - 6, h - 6);
+  }
+  function paintBackdrop(g, w, h, kind, night) {
+    var sky = g.createLinearGradient(0, 0, 0, h);
+    if (night) { sky.addColorStop(0, '#0a1230'); sky.addColorStop(0.7, '#2a2358'); sky.addColorStop(1, '#6a3a6a'); }
+    else { sky.addColorStop(0, '#6aaee8'); sky.addColorStop(0.75, '#cfe6f4'); sky.addColorStop(1, '#f0e8d0'); }
+    g.fillStyle = sky; g.fillRect(0, 0, w, h);
+    var i, rg = mkRng(kind === 'swamp' ? 5 : (kind === 'suburb' ? 9 : 3));
+    if (night) { for (i = 0; i < 60; i++) { g.fillStyle = 'rgba(255,255,255,' + (0.3 + rg() * 0.6) + ')'; g.fillRect(rg() * w, rg() * h * 0.5, 1.5, 1.5); } g.fillStyle = '#f2f2e0'; g.beginPath(); g.arc(w * 0.82, h * 0.2, h * 0.07, 0, 6.3); g.fill(); }
+    else { g.fillStyle = 'rgba(255,255,255,0.7)'; for (i = 0; i < 5; i++) { g.beginPath(); g.ellipse(rg() * w, h * (0.1 + rg() * 0.3), 40 + rg() * 40, 10 + rg() * 8, 0, 0, 6.3); g.fill(); } }
+    if (kind === 'swamp') {
+      g.fillStyle = night ? '#0d2a22' : '#3d6a3a'; g.fillRect(0, h * 0.72, w, h * 0.28);
+      for (i = 0; i < 16; i++) { var tx = rg() * w, th = h * (0.25 + rg() * 0.3); g.fillStyle = night ? '#071a14' : '#2d5a2c'; g.fillRect(tx - 3, h * 0.78 - th, 6, th); g.beginPath(); g.ellipse(tx, h * 0.78 - th, 30 + rg() * 20, 14, 0, 0, 6.3); g.fill(); }
+      g.fillStyle = night ? 'rgba(80,140,180,0.5)' : 'rgba(110,170,200,0.6)'; g.fillRect(0, h * 0.86, w, h * 0.14);
+    } else if (kind === 'suburb') {
+      g.fillStyle = night ? '#16301c' : '#79b05a'; g.fillRect(0, h * 0.8, w, h * 0.2);
+      for (i = 0; i < 6; i++) { var hx = i * w / 6 + 10, hh = 50 + rg() * 40; g.fillStyle = night ? '#1b1a2a' : pick2(rg, ['#d8c8a8', '#c8d4dc', '#e0b8a0']); g.fillRect(hx, h * 0.8 - hh, w / 6 - 24, hh); g.fillStyle = night ? '#6a2a2a' : '#8a4a3a'; g.beginPath(); g.moveTo(hx - 6, h * 0.8 - hh); g.lineTo(hx + (w / 6 - 24) / 2, h * 0.8 - hh - 34); g.lineTo(hx + w / 6 - 18, h * 0.8 - hh); g.fill(); if (night) { g.fillStyle = '#ffd77a'; g.fillRect(hx + 12, h * 0.8 - hh + 14, 14, 12); } }
+      g.fillStyle = night ? '#101018' : '#9a9aa0'; g.fillRect(0, h * 0.9, w, h * 0.1);
+    } else {
+      g.fillStyle = night ? '#1a1030' : '#aab8c8';
+      for (i = 0; i < 14; i++) {
+        var bw = 30 + rg() * 40, bh = h * (0.25 + rg() * 0.5), bxx = i * (w / 13) - 10; g.fillStyle = night ? 'rgb(' + (16 + rg() * 20 | 0) + ',' + (14 + rg() * 20 | 0) + ',' + (40 + rg() * 30 | 0) + ')' : 'rgb(' + (150 + rg() * 40 | 0) + ',' + (165 + rg() * 40 | 0) + ',' + (185 + rg() * 40 | 0) + ')'; g.fillRect(bxx, h * 0.85 - bh, bw, bh);
+        for (var wy = h * 0.85 - bh + 8; wy < h * 0.85 - 8; wy += 12) for (var wx = bxx + 5; wx < bxx + bw - 6; wx += 9) if (rg() < (night ? 0.5 : 0.25)) { g.fillStyle = night ? (rg() < 0.7 ? '#ffd66a' : '#6ad8ff') : '#e8f4ff'; g.fillRect(wx, wy, 4, 6); }
+      }
+      g.fillStyle = night ? '#101018' : '#8a8f98'; g.fillRect(0, h * 0.85, w, h * 0.15);
+      if (night) { g.fillStyle = 'rgba(255,60,200,0.35)'; g.fillRect(0, h * 0.85, w, 3); }
+    }
+  }
+  function pick2(rg, a) { return a[Math.floor(rg() * a.length) % a.length]; }
+  function paintMirror(g, w, h, tint) {
+    var gr = g.createLinearGradient(0, 0, w, h); gr.addColorStop(0, '#e6eef4'); gr.addColorStop(0.5, '#a9bccb'); gr.addColorStop(1, '#d4e0ea'); g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    g.fillStyle = tint; g.globalAlpha = 0.22; g.fillRect(0, 0, w, h); g.globalAlpha = 1;
+    g.fillStyle = 'rgba(255,255,255,0.45)'; g.beginPath(); g.moveTo(w * 0.1, 0); g.lineTo(w * 0.32, 0); g.lineTo(w * 0.06, h); g.lineTo(-w * 0.1, h); g.closePath(); g.fill();
+    g.beginPath(); g.moveTo(w * 0.5, 0); g.lineTo(w * 0.56, 0); g.lineTo(w * 0.3, h); g.lineTo(w * 0.24, h); g.closePath(); g.fill();
+    g.fillStyle = 'rgba(40,50,70,0.18)'; g.beginPath(); g.ellipse(w * 0.62, h * 0.55, w * 0.1, h * 0.38, 0, 0, 6.3); g.fill(); g.beginPath(); g.arc(w * 0.62, h * 0.2, w * 0.07, 0, 6.3); g.fill();
+  }
+
+  // ---------- atlas texture (shared, built once) ----------
+  function makeRoomAtlas() {
+    var c = cvs(512, 512), g = c.getContext('2d'), r = mkRng(777), i, k;
+    function cell(n, fn) { g.save(); g.translate((n % 4) * 128, ((n / 4) | 0) * 128); g.beginPath(); g.rect(0, 0, 128, 128); g.clip(); fn(g); g.restore(); }
+    function speck(g, n, a, light) { for (var q = 0; q < n; q++) { g.fillStyle = (light ? 'rgba(255,255,255,' : 'rgba(0,0,0,') + (a * r()) + ')'; g.fillRect(r() * 128, r() * 128, 1 + r() * 2, 1 + r() * 2); } }
+    cell(0, function (g) { g.fillStyle = '#fff'; g.fillRect(0, 0, 128, 128); });
+    cell(1, function (g) {   // checker tile (2x2) with grout
+      for (var a = 0; a < 2; a++) for (var b = 0; b < 2; b++) { g.fillStyle = (a + b) % 2 ? '#d2d4d8' : '#f4f4f6'; g.fillRect(a * 64, b * 64, 64, 64); }
+      g.strokeStyle = '#8c8f96'; g.lineWidth = 2; g.strokeRect(1, 1, 126, 126); g.beginPath(); g.moveTo(64, 0); g.lineTo(64, 128); g.moveTo(0, 64); g.lineTo(128, 64); g.stroke();
+      var gr = g.createLinearGradient(0, 0, 128, 128); gr.addColorStop(0, 'rgba(255,255,255,0.25)'); gr.addColorStop(1, 'rgba(0,0,0,0.08)'); g.fillStyle = gr; g.fillRect(0, 0, 128, 128); speck(g, 120, 0.1);
+    });
+    cell(2, function (g) {   // wood planks
+      for (var p = 0; p < 4; p++) {
+        var sh = 205 + (r() * 40 | 0); g.fillStyle = 'rgb(' + sh + ',' + (sh - 8) + ',' + (sh - 20) + ')'; g.fillRect(0, p * 32, 128, 32);
+        for (var l = 0; l < 7; l++) { g.strokeStyle = 'rgba(90,60,30,' + (0.08 + r() * 0.12) + ')'; g.beginPath(); g.moveTo(0, p * 32 + r() * 32); g.bezierCurveTo(40, p * 32 + r() * 32, 80, p * 32 + r() * 32, 128, p * 32 + r() * 32); g.stroke(); }
+        g.fillStyle = 'rgba(40,24,10,0.55)'; g.fillRect(0, p * 32, 128, 1.5); g.fillRect(((p * 53) % 100) + 10, p * 32, 1.5, 32);
+      }
+    });
+    cell(3, function (g) { g.fillStyle = '#d8d8d8'; g.fillRect(0, 0, 128, 128); speck(g, 900, 0.22); speck(g, 500, 0.3, true); });
+    cell(4, function (g) { g.fillStyle = '#f0f0f0'; g.fillRect(0, 0, 128, 128); for (var x = 0; x < 128; x += 16) { g.fillStyle = 'rgba(0,0,0,0.07)'; g.fillRect(x, 0, 8, 128); g.fillStyle = 'rgba(0,0,0,0.12)'; g.fillRect(x + 8, 0, 1.5, 128); } });
+    cell(5, function (g) { g.fillStyle = '#f2f2f2'; g.fillRect(0, 0, 128, 128); for (var q = 0; q < 14; q++) { var gr = g.createRadialGradient(r() * 128, r() * 128, 0, r() * 128, r() * 128, 50); gr.addColorStop(0, 'rgba(0,0,0,0.05)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(0, 0, 128, 128); } speck(g, 260, 0.05); });
+    cell(6, function (g) { g.fillStyle = '#f6f6f4'; g.fillRect(0, 0, 128, 128); g.strokeStyle = 'rgba(80,80,90,0.55)'; g.lineWidth = 2; g.strokeRect(1, 1, 126, 126); g.beginPath(); g.moveTo(64, 0); g.lineTo(64, 128); g.moveTo(0, 64); g.lineTo(128, 64); g.stroke(); speck(g, 260, 0.16); });
+    cell(7, function (g) {   // brick
+      g.fillStyle = '#9a8e86'; g.fillRect(0, 0, 128, 128);
+      for (var row = 0; row < 8; row++) for (var col = 0; col < 4; col++) {
+        var off = (row % 2) * 16, v = 200 + (r() * 55 | 0); g.fillStyle = 'rgb(' + v + ',' + (v - 25) + ',' + (v - 35) + ')'; g.fillRect(col * 32 + off - 32 + 1.5, row * 16 + 1.5, 29, 13);
+        g.fillRect(col * 32 + off + 1.5, row * 16 + 1.5, 29, 13);
+      }
+      speck(g, 200, 0.18);
+    });
+    cell(8, function (g) { g.fillStyle = '#c4c6ca'; g.fillRect(0, 0, 128, 128); for (var q = 0; q < 24; q++) { var gr = g.createRadialGradient(r() * 128, r() * 128, 0, r() * 128, r() * 128, 40); gr.addColorStop(0, 'rgba(0,0,0,0.08)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(0, 0, 128, 128); } speck(g, 500, 0.16); g.strokeStyle = 'rgba(0,0,0,0.25)'; g.lineWidth = 1; g.strokeRect(0.5, 0.5, 127, 127); g.beginPath(); g.moveTo(10, 90); g.lineTo(40, 70); g.lineTo(55, 80); g.stroke(); });
+    cell(9, function (g) {   // grocery front: tall narrow product boxes
+      g.fillStyle = '#2a2a2e'; g.fillRect(0, 0, 128, 128);
+      var cols = ['#e63946', '#f4a261', '#2a9d8f', '#e9c46a', '#457b9d', '#8ac926', '#ff7aa2', '#6a4c93', '#ffffff', '#1d8fe1', '#f77f00', '#52b788'];
+      for (var x = 0; x < 128; x += 16) {
+        var cc = cols[(r() * cols.length) | 0], hh = 96 + (r() * 30 | 0);
+        g.fillStyle = cc; g.fillRect(x + 1, 128 - hh, 14, hh); g.fillStyle = 'rgba(255,255,255,0.85)'; g.fillRect(x + 2, 128 - hh + hh * 0.38, 12, hh * 0.28);
+        g.fillStyle = 'rgba(0,0,0,0.3)'; g.fillRect(x + 2, 128 - hh + hh * 0.46, 10, 6); g.fillStyle = 'rgba(255,255,255,0.35)'; g.fillRect(x + 2, 128 - hh, 3, hh);
+      }
+    });
+    cell(10, function (g) {  // folded clothes / pastry stacks
+      var cols = ['#d94f4f', '#4f7fd9', '#e9d36a', '#58b88a', '#c76bd6', '#f2f2f2', '#2f3a4a', '#f0974a'];
+      for (var y = 0; y < 128; y += 16) { var cc = cols[(r() * cols.length) | 0]; for (var x = 0; x < 128; x += 32) { g.fillStyle = cols[(r() * cols.length) | 0]; g.fillRect(x, y, 32, 16); g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(x, y + 14, 32, 2); g.fillStyle = 'rgba(255,255,255,0.2)'; g.fillRect(x, y, 32, 3); } }
+    });
+    cell(11, function (g) { g.fillStyle = '#e4e4e4'; g.fillRect(0, 0, 128, 128); for (var y = 0; y < 128; y += 16) { g.fillStyle = 'rgba(0,0,0,0.16)'; g.fillRect(0, y, 128, 2); for (var x = 8; x < 128; x += 16) { g.fillStyle = 'rgba(0,0,0,0.35)'; g.beginPath(); g.arc(x, y + 8, 2.2, 0, 6.3); g.fill(); } } });
+    cell(12, function (g) { g.fillStyle = '#c9ccd0'; g.fillRect(0, 0, 128, 128); for (var x = 0; x < 128; x += 2) { g.fillStyle = 'rgba(' + (r() < 0.5 ? '255,255,255,' : '0,0,0,') + (0.05 + r() * 0.1) + ')'; g.fillRect(x, 0, 1, 128); } var gr = g.createLinearGradient(0, 0, 128, 0); gr.addColorStop(0.3, 'rgba(255,255,255,0.3)'); gr.addColorStop(0.5, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 128, 128); });
+    cell(13, function (g) { g.fillStyle = '#d4d4d4'; g.fillRect(0, 0, 128, 128); g.strokeStyle = 'rgba(0,0,0,0.14)'; g.lineWidth = 1; for (var x = 0; x < 128; x += 4) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, 128); g.stroke(); g.beginPath(); g.moveTo(0, x); g.lineTo(128, x); g.stroke(); } speck(g, 300, 0.1); });
+    cell(14, function (g) { g.fillStyle = '#e8e8e8'; g.fillRect(0, 0, 128, 128); speck(g, 700, 0.28); speck(g, 400, 0.4, true); for (var q = 0; q < 6; q++) { g.strokeStyle = 'rgba(0,0,0,0.08)'; g.beginPath(); g.moveTo(r() * 128, r() * 128); g.lineTo(r() * 128, r() * 128); g.stroke(); } });
+    cell(15, function (g) {  // cooler door: shelves of bottles and cans
+      g.fillStyle = '#1b2230'; g.fillRect(0, 0, 128, 128);
+      var cols = ['#e63946', '#2a9d8f', '#f4a261', '#4cc9f0', '#ffd23f', '#80ed99', '#b5179e', '#ffffff', '#3a86ff'];
+      for (var row = 0; row < 5; row++) {
+        var y0 = row * 25 + 3; g.fillStyle = 'rgba(200,220,240,0.6)'; g.fillRect(0, y0 + 21, 128, 2);
+        for (var x = 3; x < 124; x += 11) {
+          var cc = cols[(r() * cols.length) | 0], bottle = r() < 0.55;
+          g.fillStyle = cc; if (bottle) { g.fillRect(x + 2, y0 + 7, 6, 14); g.fillRect(x + 3.5, y0 + 2, 3, 6); g.fillStyle = '#fff'; g.fillRect(x + 2, y0 + 12, 6, 4); } else { g.fillRect(x + 1, y0 + 6, 8, 15); g.fillStyle = 'rgba(255,255,255,0.7)'; g.fillRect(x + 1, y0 + 11, 8, 3); }
+        }
+      }
+    });
+    var t = new THREE.CanvasTexture(c); t.anisotropy = 4; return t;
+  }
+  var INTM = null;   // shared materials, created once
+  function intMats() {
+    if (INTM) return INTM;
+    var dummy = cvs(4, 4); dummy.getContext('2d').fillRect(0, 0, 4, 4);
+    INTM = {
+      atlas: makeRoomAtlas(),
+      dummy: new THREE.CanvasTexture(dummy)
+    };
+    INTM.main = new THREE.MeshLambertMaterial({ map: INTM.atlas, vertexColors: THREE.VertexColors });
+    INTM.emi = new THREE.MeshBasicMaterial({ vertexColors: THREE.VertexColors, fog: false });
+    INTM.decal = new THREE.MeshBasicMaterial({ map: INTM.dummy, vertexColors: THREE.VertexColors, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, fog: false });
+    INTM.glass = new THREE.MeshBasicMaterial({ color: 0xbfe0f4, transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide, fog: false });
+    INTM.tv = new THREE.MeshBasicMaterial({ map: INTM.dummy, fog: false });
+    return INTM;
+  }
+
+  // ---------- shell: floor, ceiling, walls with holes (door / windows), trim ----------
+  function frameHole(axis, f, a0, a1, y0, y1, col, sill) {
+    var M = IB.M, t = 0.09, d = 0.08;
+    if (axis === 'z') {
+      bx(M, a0 - t, y0, f - d, a0, y1 + t, f + d, col); bx(M, a1, y0, f - d, a1 + t, y1 + t, f + d, col); bx(M, a0 - t, y1, f - d, a1 + t, y1 + t, f + d, col);
+      if (sill) bx(M, a0 - t, y0 - 0.05, f - d - 0.05, a1 + t, y0, f + d, col);
+    } else {
+      bx(M, f - d, y0, a0 - t, f + d, y1 + t, a0, col); bx(M, f - d, y0, a1, f + d, y1 + t, a1 + t, col); bx(M, f - d, y1, a0 - t, f + d, y1 + t, a1 + t, col);
+      if (sill) bx(M, f - d - 0.05, y0 - 0.05, a0 - t, f + d, y0, a1 + t, col);
+    }
+  }
+  function wallRun(axis, sg, f, a0, a1, holes, st) {
+    var H = IB.H, M = IB.M, pts = [a0, a1], i, h;
+    holes = (holes || []).slice().sort(function (p, q) { return p.a0 - q.a0; });
+    function band(s, e, y0, y1) {
+      if (e - s < 0.01 || y1 - y0 < 0.01) return;
+      var lo = Math.min(y1, Math.max(y0, st.lowH || 0)), shade = function (x, y, z) { return (0.74 + 0.26 * Math.min(1, y / 1.1)) * (1 - 0.1 * Math.max(0, (y - (H - 0.6)) / 0.6)); };
+      if (lo > y0) plane(M, axis, sg, f, s, e, y0, lo, st.lowCell, st.lowCol, st.tile || 1.5, st.tile || 1.5, shade);
+      if (y1 > lo) plane(M, axis, sg, f, s, e, lo, y1, st.upCell, st.upCol, st.tile || 1.5, st.tile || 1.5, shade);
+    }
+    var cur = a0;
+    for (i = 0; i < holes.length; i++) {
+      h = holes[i]; band(cur, h.a0, 0, H); band(h.a0, h.a1, 0, h.y0); band(h.a0, h.a1, h.y1, H); cur = h.a1;
+    }
+    band(cur, a1, 0, H);
+    if (st.lowH) {   // chair rail along the wall
+      var rail = st.rail || mulc(st.lowCol, 0.82), s0 = Math.min(f, f + sg * 0.04), s1 = Math.max(f, f + sg * 0.04);
+      for (i = 0, cur = a0; i <= holes.length; i++) {
+        var e = i < holes.length ? holes[i].a0 : a1;
+        if (e - cur > 0.05) { if (axis === 'z') bx(M, cur, st.lowH - 0.03, s0, e, st.lowH + 0.03, s1, rail); else bx(M, s0, st.lowH - 0.03, cur, s1, st.lowH + 0.03, e, rail); }
+        if (i < holes.length) cur = holes[i].a1;
+      }
+    }
+  }
+  function shell(c) {
+    var M = IB.M, W = IB.W, D = IB.Dp, H = IB.H, hw = W / 2, hd = D / 2, i, st = c.wall;
+    plane(M, 'y', 1, 0, -hw, hw, -hd, hd, c.floorCell, c.floorCol, c.floorTile || 1, c.floorTile || 1, function (x, y, z) { var d = Math.min(hw - Math.abs(x), hd - Math.abs(z)); return 0.66 + 0.34 * Math.min(1, d / 1.6); });
+    plane(M, 'y', -1, H, -hw, hw, -hd, hd, c.ceilCell === undefined ? 6 : c.ceilCell, c.ceilCol, 1, 1, null);
+    var holesS = c.south || [], holesW = c.west || [], holesE = c.east || [], holesN = c.north || [];
+    wallRun('z', -1, hd, -hw, hw, holesS, st);
+    wallRun('z', 1, -hd, -hw, hw, holesN, c.northWall || st);
+    wallRun('x', 1, -hw, -hd, hd, holesW, st);
+    wallRun('x', -1, hw, -hd, hd, holesE, st);
+    // baseboards + crown
+    var bb = c.base || [0.25, 0.22, 0.2], cr = c.crown || mulc(bb, 1.5);
+    bx(M, -hw, 0, -hd, hw, 0.14, -hd + 0.03, bb); bx(M, -hw, 0, -hd, -hw + 0.03, 0.14, hd, bb); bx(M, hw - 0.03, 0, -hd, hw, 0.14, hd, bb);
+    bx(M, -hw, 0, hd - 0.03, -0.92, 0.14, hd, bb); bx(M, 0.92, 0, hd - 0.03, hw, 0.14, hd, bb);
+    bx(M, -hw, H - 0.12, -hd, hw, H, -hd + 0.06, cr); bx(M, -hw, H - 0.12, hd - 0.06, hw, H, hd, cr); bx(M, -hw, H - 0.12, -hd, -hw + 0.06, H, hd, cr); bx(M, hw - 0.06, H - 0.12, -hd, hw, H, hd, cr);
+    // walls colliders (thick slabs outside the room)
+    colB(-hw - 3, -hd - 3, hw + 3, -hd, 6, 'building'); colB(-hw - 3, hd, hw + 3, hd + 3, 6, 'building');
+    colB(-hw - 3, -hd, -hw, hd, 6, 'building'); colB(hw, -hd, hw + 3, hd, 6, 'building');
+    // window glass, frames and fake backdrop behind them
+    var bdKind = c.backdrop || 'city', all = [['z', -1, hd, holesS, 0.35], ['z', 1, -hd, holesN, 0.35], ['x', 1, -hw, holesW, 0.35], ['x', -1, hw, holesE, 0.35]];
+    for (i = 0; i < all.length; i++) {
+      var ax = all[i][0], sg = all[i][1], f = all[i][2], hs = all[i][3];
+      for (var k = 0; k < hs.length; k++) {
+        var h = hs[k], isDoor = h.y0 < 0.05;
+        frameHole(ax, f, h.a0, h.a1, h.y0, h.y1, c.frame || [0.16, 0.16, 0.18], !isDoor);
+        if (!IB.bd) IB.bd = IB.dec.add(512, 200, function (g, w, hh) { paintBackdrop(g, w, hh, bdKind, IB.night); });
+        dec(IB.bd, ax, sg, f - sg * 0.35, (h.a0 + h.a1) / 2, (h.y0 + h.y1) / 2, h.a1 - h.a0 + 0.8, h.y1 - h.y0 + 0.8, isDoor ? 1.0 : 0.95);
+        plane(IB.G, ax, sg, f, h.a0, h.a1, h.y0, h.y1, 0, [1, 1, 1], 1, 1);
+        if (h.a1 - h.a0 > 2.2 && !isDoor) {   // mullions
+          var n2 = Math.round((h.a1 - h.a0) / 1.3), q, mc = c.frame || [0.16, 0.16, 0.18];
+          for (q = 1; q < n2; q++) { var pa = h.a0 + (h.a1 - h.a0) * q / n2; if (ax === 'z') bx(M, pa - 0.025, h.y0, f - 0.04, pa + 0.025, h.y1, f + 0.04, mc); else bx(M, f - 0.04, h.y0, pa - 0.025, f + 0.04, h.y1, pa + 0.025, mc); }
+        }
+      }
+    }
+  }
+  function ceilLight(x, z, len, wid, col) {   // fluorescent / panel fixture
+    var H = IB.H; bx(IB.M, x - len / 2 - 0.05, H - 0.07, z - wid / 2 - 0.05, x + len / 2 + 0.05, H, z + wid / 2 + 0.05, [0.82, 0.82, 0.8], 0, 0, 'NSEW');
+    bx(IB.E, x - len / 2, H - 0.075, z - wid / 2, x + len / 2, H - 0.07, z + wid / 2, col || [1, 0.97, 0.88], 0, 0, 'T');
+    plane(IB.E, 'y', -1, H - 0.075, x - len / 2, x + len / 2, z - wid / 2, z + wid / 2, 0, col || [1, 0.97, 0.88], 1, 1);
+  }
+  function pendant(x, z, y, r, col, bulb) {
+    var M = IB.M, H = IB.H;
+    tube(M, x, y + 0.34, z, x, H, z, 0.012, 0.012, 5, [0.1, 0.1, 0.1], false, false);
+    tube(M, x, y, z, x, y + 0.34, z, r, 0.05, 12, col, false, true); tube(M, x, y + 0.001, z, x, y + 0.0011, z, 0.001, r * 0.98, 12, mulc(col, 0.5), false, false);
+    sphere(IB.E, x, y + 0.04, z, 0.065, 0.075, 0.065, bulb || [1, 0.9, 0.6], 8, 5);
+  }
+  function plant(x, z, s, potCol) {
+    var M = IB.M; s = s || 1;
+    tube(M, x, 0, z, x, 0.42 * s, z, 0.17 * s, 0.24 * s, 10, potCol || [0.62, 0.36, 0.24], true, false);
+    plane(M, 'y', 1, 0.4 * s, x - 0.2 * s, x + 0.2 * s, z - 0.2 * s, z + 0.2 * s, 0, [0.2, 0.13, 0.08], 1, 1);
+    var gs = [[0.28, 0.5, 0.2], [0.18, 0.6, 0.28], [0.3, 0.62, 0.22], [0.22, 0.45, 0.18]];
+    for (var i = 0; i < 7; i++) { var a = i * 0.9 + x, rd = 0.12 * s, ly = (0.62 + (i % 4) * 0.2) * s; sphere(M, x + Math.cos(a) * rd, ly, z + Math.sin(a) * rd, 0.2 * s, 0.17 * s, 0.2 * s, gs[i % 4], 7, 4); }
+    colB(x - 0.22 * s, z - 0.22 * s, x + 0.22 * s, z + 0.22 * s, 1.6, 'prop');
+  }
+  function chair(x, z, yaw, col, seatCol) {
+    var M = IB.M, c = Math.cos(yaw), s = Math.sin(yaw);
+    function P(lx, lz) { return [x + lx * c + lz * s, z - lx * s + lz * c]; }
+    var legs = [[-0.17, -0.17], [0.17, -0.17], [-0.17, 0.17], [0.17, 0.17]], i, p;
+    for (i = 0; i < 4; i++) { p = P(legs[i][0], legs[i][1]); tube(M, p[0], 0, p[1], p[0], 0.44, p[1], 0.02, 0.02, 5, col, false, false); }
+    bx(M, x - 0.2, 0.44, z - 0.2, x + 0.2, 0.5, z + 0.2, seatCol || col);
+    p = P(0, -0.2); bx(M, p[0] - 0.2, 0.5, p[1] - 0.025, p[0] + 0.2, 0.92, p[1] + 0.025, col, 0, 0, 'NSEWT');
+    colB(x - 0.22, z - 0.22, x + 0.22, z + 0.22, 1.0, 'prop');
+  }
+  function roundTable(x, z, r, topCol) {
+    var M = IB.M;
+    vtube(M, x, 0, z, 0.22, 0.22, 0.03, 12, [0.15, 0.15, 0.17]); vtube(M, x, 0.03, z, 0.04, 0.04, 0.68, 8, [0.6, 0.6, 0.64]);
+    tube(M, x, 0.7, z, x, 0.75, z, r, r, 18, topCol, true, true);
+    colB(x - r, z - r, x + r, z + r, 1.4, 'prop');
+  }
+  function rug(x, z, w, d, a, b, bright) {
+    var rect = IB.dec.add(256, Math.max(64, Math.round(256 * d / w)), function (g, ww, hh) {
+      g.fillStyle = a; g.fillRect(0, 0, ww, hh); g.strokeStyle = b; g.lineWidth = 6; g.strokeRect(10, 10, ww - 20, hh - 20); g.lineWidth = 2; g.strokeRect(22, 22, ww - 44, hh - 44);
+      g.fillStyle = b; for (var i = 0; i < 6; i++) { g.save(); g.translate(ww / 2, hh / 2); g.rotate(i * 0.52); g.fillRect(-ww * 0.35, -3, ww * 0.7, 6); g.restore(); }
+      g.beginPath(); g.arc(ww / 2, hh / 2, hh * 0.18, 0, 6.3); g.stroke();
+    });
+    dec(rect, 'y', 1, 0.004, x, z, w, d, bright || 0.85);
+  }
+
+  // shelves with product fronts
+  function gondola(x, z, len, dir, h, tint, single, gcell) {
+    var M = IB.M, E = IB.E, w = 0.28, X0, X1, Z0, Z1, tiers = Math.max(2, Math.round((h - 0.2) / 0.4)), t, th, yb, step = (h - 0.28) / tiers;
+    gcell = gcell || 9;
+    if (dir === 'z') { X0 = x - w; X1 = x + w; Z0 = z - len / 2; Z1 = z + len / 2; } else { X0 = x - len / 2; X1 = x + len / 2; Z0 = z - w; Z1 = z + w; }
+    bx(M, X0, 0, Z0, X1, 0.16, Z1, [0.2, 0.21, 0.24]);
+    if (dir === 'z') bx(M, x - 0.02, 0.16, Z0, x + 0.02, h, Z1, [0.7, 0.72, 0.76], 12, 1, 'NSEW'); else bx(M, X0, 0.16, z - 0.02, X1, h, z + 0.02, [0.7, 0.72, 0.76], 12, 1, 'NSEW');
+    bx(M, X0 - 0.02, h, Z0 - 0.02, X1 + 0.02, h + 0.1, Z1 + 0.02, [0.85, 0.2, 0.18]);
+    for (t = 0; t < tiers; t++) {
+      yb = 0.2 + t * step; th = step - 0.07;
+      if (dir === 'z') {
+        bx(M, X0, yb - 0.03, Z0, X1, yb, Z1, [0.78, 0.8, 0.84], 0, 0, 'NSEWT');
+        plane(M, 'x', -1, X0 + 0.04, Z0 + 0.03, Z1 - 0.03, yb, yb + th, gcell, tint || [1, 1, 1], 1, th, null); bx(M, X0 + 0.04, yb, Z0 + 0.03, x - 0.02, yb + th, Z1 - 0.03, [0.3, 0.3, 0.32], 0, 0, 'T');
+        bx(E, X0 + 0.04, yb - 0.045, Z0 + 0.03, X0 + 0.07, yb - 0.025, Z1 - 0.03, [1, 0.85, 0.2], 0, 0, 'W');
+        if (!single) { plane(M, 'x', 1, X1 - 0.04, Z0 + 0.03, Z1 - 0.03, yb, yb + th, gcell, tint || [1, 1, 1], 1, th, null); bx(M, x + 0.02, yb, Z0 + 0.03, X1 - 0.04, yb + th, Z1 - 0.03, [0.3, 0.3, 0.32], 0, 0, 'T'); bx(E, X1 - 0.07, yb - 0.045, Z0 + 0.03, X1 - 0.04, yb - 0.025, Z1 - 0.03, [1, 0.85, 0.2], 0, 0, 'E'); }
+      } else {
+        bx(M, X0, yb - 0.03, Z0, X1, yb, Z1, [0.78, 0.8, 0.84], 0, 0, 'NSEWT');
+        plane(M, 'z', -1, Z0 + 0.04, X0 + 0.03, X1 - 0.03, yb, yb + th, gcell, tint || [1, 1, 1], 1, th, null); bx(M, X0 + 0.03, yb, Z0 + 0.04, X1 - 0.03, yb + th, z - 0.02, [0.3, 0.3, 0.32], 0, 0, 'T');
+        bx(E, X0 + 0.03, yb - 0.045, Z0 + 0.04, X1 - 0.03, yb - 0.025, Z0 + 0.07, [1, 0.85, 0.2], 0, 0, 'N');
+        if (!single) { plane(M, 'z', 1, Z1 - 0.04, X0 + 0.03, X1 - 0.03, yb, yb + th, gcell, tint || [1, 1, 1], 1, th, null); bx(M, X0 + 0.03, yb, z + 0.02, X1 - 0.03, yb + th, Z1 - 0.04, [0.3, 0.3, 0.32], 0, 0, 'T'); bx(E, X0 + 0.03, yb - 0.045, Z1 - 0.07, X1 - 0.03, yb - 0.025, Z1 - 0.04, [1, 0.85, 0.2], 0, 0, 'S'); }
+      }
+    }
+    colB(X0, Z0, X1, Z1, h, 'prop');
+  }
+  function counterBox(x0, z0, x1, z1, h, bodyCol, topCol, bodyCell) {
+    var M = IB.M;
+    bx(M, x0, 0, z0, x1, h - 0.06, z1, bodyCol, bodyCell || 5, 1, 'NSEW');
+    bx(M, x0 - 0.06, h - 0.06, z0 - 0.06, x1 + 0.06, h, z1 + 0.06, topCol, 14, 1, 'NSEWT');
+    bx(M, x0, 0, z0, x1, 0.1, z1, [0.1, 0.1, 0.12], 0, 0, 'NSEW');
+    colB(x0 - 0.06, z0 - 0.06, x1 + 0.06, z1 + 0.06, 1.45, 'prop');
+  }
+  function register(x, y, z, yaw) {   // yaw: 0 = faces +z
+    var M = IB.M, E = IB.E, c = Math.cos(yaw), s = Math.sin(yaw), f = function (lx, lz) { return [x + lx * c + lz * s, z - lx * s + lz * c]; }, p, q;
+    p = f(-0.22, -0.2); q = f(0.22, 0.2); bx(M, Math.min(p[0], q[0]), y, Math.min(p[1], q[1]), Math.max(p[0], q[0]), y + 0.14, Math.max(p[1], q[1]), [0.18, 0.18, 0.2]);
+    p = f(-0.18, 0.02); q = f(0.18, 0.1); bx(E, Math.min(p[0], q[0]), y + 0.14, Math.min(p[1], q[1]), Math.max(p[0], q[0]), y + 0.3, Math.max(p[1], q[1]), [0.4, 0.95, 0.7]);
+    p = f(0, -0.1); sphere(M, p[0], y + 0.16, p[1], 0.03, 0.03, 0.03, [0.9, 0.2, 0.2], 6, 4);
+  }
+  function mannequin(x, z, col, skin) {
+    var M = IB.M, sk = skin || [0.9, 0.86, 0.8];
+    vtube(M, x, 0, z, 0.26, 0.24, 0.05, 14, [0.12, 0.12, 0.14]); vtube(M, x, 0.05, z, 0.02, 0.02, 0.82, 6, [0.5, 0.5, 0.54]);
+    tube(M, x - 0.07, 0.3, z, x - 0.07, 0.85, z, 0.045, 0.06, 7, sk, false, false); tube(M, x + 0.07, 0.3, z, x + 0.07, 0.85, z, 0.045, 0.06, 7, sk, false, false);
+    sphere(M, x, 1.2, z, 0.17, 0.3, 0.1, col, 10, 7);
+    tube(M, x - 0.21, 1.4, z, x - 0.27, 0.95, z + 0.04, 0.04, 0.032, 6, sk, true, true); tube(M, x + 0.21, 1.4, z, x + 0.27, 0.95, z + 0.04, 0.04, 0.032, 6, sk, true, true);
+    tube(M, x, 1.42, z, x, 1.52, z, 0.04, 0.035, 6, sk, false, false); sphere(M, x, 1.62, z, 0.095, 0.12, 0.1, sk, 9, 6);
+    colB(x - 0.28, z - 0.28, x + 0.28, z + 0.28, 1.8, 'prop');
+  }
+
+  // ---------- convenience store / gas station shop ----------
+  function buildMart(rec) {
+    var M = IB.M, E = IB.E, gas = rec.kind === 'gas', W = IB.W, D = IB.Dp, hw = W / 2, hd = D / 2, H = IB.H, zB = -hd, i, k;
+    var P = gas ? { low: [0.95, 0.76, 0.2], up: [0.97, 0.95, 0.9], acc: [0.85, 0.15, 0.12], neon: '#ffb400', fl: [0.93, 0.93, 0.92] } : { low: [0.18, 0.62, 0.55], up: [0.96, 0.94, 0.9], acc: [0.95, 0.5, 0.15], neon: '#35f0c8', fl: [0.95, 0.96, 0.98] };
+    shell({
+      floorCell: 1, floorCol: P.fl, floorTile: 1, ceilCol: [0.96, 0.96, 0.94], backdrop: 'city',
+      wall: { lowH: 1.1, lowCell: 5, lowCol: P.low, upCell: 5, upCol: P.up, tile: 1.5 }, base: [0.2, 0.2, 0.22],
+      south: [{ a0: -0.9, a1: 0.9, y0: 0, y1: 2.4 }, { a0: -hw + 1.0, a1: -1.9, y0: 0.9, y1: 2.6 }, { a0: 1.9, a1: hw - 1.0, y0: 0.9, y1: 2.6 }]
+    });
+    // lights
+    for (i = -1; i <= 1; i += 1) for (k = -1; k <= 1; k += 2) ceilLight(i * (hw - 2.5) * 0.8, k * hd * 0.45, 1.3, 0.22);
+    addLight(-2.5, 2.9, 0.8, 0xfff2dc, 1.0, 15); addLight(2.5, 2.9, -1.0, 0xfff2dc, 0.9, 15);
+    // cooler wall (west)
+    var cz0 = zB + 0.5, cz1 = hd - 1.2, nd = Math.floor((cz1 - cz0) / 0.95), dw = (cz1 - cz0) / nd;
+    bx(M, -hw, 0, cz0 - 0.05, -hw + 0.8, 2.3, cz1 + 0.05, [0.2, 0.22, 0.26], 12, 1, 'NSET');
+    bx(E, -hw + 0.04, 2.3, cz0, -hw + 0.8, 2.42, cz1, [0.9, 0.97, 1], 0, 0, 'ET');
+    for (i = 0; i < nd; i++) {
+      var za = cz0 + i * dw + 0.03, zb = cz0 + (i + 1) * dw - 0.03;
+      plane(M, 'x', 1, -hw + 0.8, za, zb, 0.18, 2.2, 15, [1, 1, 1], 0.9, 2, null);
+      plane(IB.G, 'x', 1, -hw + 0.82, za, zb, 0.18, 2.2, 0, [1, 1, 1], 1, 1);
+      bx(M, -hw + 0.8, 0.18, zb - 0.015, -hw + 0.86, 2.2, zb + 0.05, [0.12, 0.12, 0.14], 0, 0, 'E');
+      tube(M, -hw + 0.9, 0.9, zb - 0.03, -hw + 0.9, 1.5, zb - 0.03, 0.012, 0.012, 5, [0.85, 0.85, 0.9], true, true);
+    }
+    colB(-hw, cz0 - 0.05, -hw + 0.85, cz1 + 0.05, 2.3, 'prop');
+    var rF = IB.dec.add(256, 64, function (g, w, h) { g.fillStyle = '#0b2a44'; g.fillRect(0, 0, w, h); glowText(g, gas ? '冷飲 • 零食' : '冷飲 COLD DRINKS', w / 2, h / 2, 30, '#8fe6ff'); });
+    dec(rF, 'x', 1, -hw + 0.04, (cz0 + cz1) / 2, 2.75, 2.8, 0.7, 1);
+    // gondolas
+    var gz0 = zB + 3.4, gz1 = hd - 2.1, gl = gz1 - gz0, gmid = (gz0 + gz1) / 2, gx = gas ? 2.9 : 3.4;
+    gondola(-gx + 0.2, gmid, gl, 'z', 1.75, null, false, 9); gondola(gx, gmid, gl, 'z', 1.75, null, false, 9);
+    if (gas) { /* oil + car care at east wall */ }
+    // east wall shelving
+    gondola(hw - 0.3, -0.4, 2 * hd - 2.8, 'z', 2.1, [1, 0.92, 0.82], true, 9);
+    // chest freezer (ice cream)
+    var fx0 = -1.0, fx1 = 1.0, fz0 = 0.0, fz1 = 0.85;
+    bx(M, fx0, 0, fz0, fx1, 0.86, fz1, [0.9, 0.92, 0.95], 12, 1, 'NSEW'); bx(IB.G, fx0 + 0.03, 0.86, fz0 + 0.03, fx1 - 0.03, 0.88, fz1 - 0.03, [1, 1, 1], 0, 0, 'T');
+    plane(M, 'y', 1, 0.84, fx0 + 0.04, fx1 - 0.04, fz0 + 0.04, fz1 - 0.04, 10, [1, 1, 1], 0.7, 0.7);
+    bx(M, fx0 - 0.03, 0.86, fz0 - 0.03, fx1 + 0.03, 0.92, fz0 + 0.02, [0.2, 0.3, 0.6], 0, 0, 'NSEWT'); bx(M, fx0 - 0.03, 0.86, fz1 - 0.02, fx1 + 0.03, 0.92, fz1 + 0.03, [0.2, 0.3, 0.6], 0, 0, 'NSEWT');
+    colB(fx0, fz0, fx1, fz1, 1.45, 'prop');
+    // counter + back display
+    var cb = zB + 1.7;
+    counterBox(-2.6, cb, 2.6, cb + 0.9, 1.05, P.low, [0.9, 0.9, 0.92], 5);
+    bx(M, -2.6, 1.05, cb + 0.7, 2.6, 1.12, cb + 0.9, [0.1, 0.1, 0.12], 0, 0, 'NSEWT');
+    register(-1.2, 1.05, cb + 0.5, Math.PI); register(1.2, 1.05, cb + 0.5, Math.PI);
+    // candy rack, hot dog roller, tip jar
+    bx(M, 1.9, 1.05, cb + 0.55, 2.4, 1.38, cb + 0.85, [0.9, 0.9, 0.9], 9, 1, 'S'); bx(M, 1.9, 1.05, cb + 0.55, 2.4, 1.38, cb + 0.85, [0.3, 0.3, 0.3], 0, 0, 'T');
+    for (i = 0; i < 4; i++) tube(M, 0.5 + i * 0.12, 1.12, cb + 0.28, 0.5 + i * 0.12 + 0.0, 1.12, cb + 0.1, 0.035, 0.035, 8, [0.85, 0.4, 0.28], true, true);
+    tube(M, 0.2, 1.05, cb + 0.1, 0.2, 1.2, cb + 0.1, 0.07, 0.065, 10, [0.85, 0.9, 0.95], true, false);
+    // tobacco / lottery wall behind clerk
+    bx(M, -3.2, 0, zB, 3.2, 2.35, zB + 0.45, [0.22, 0.22, 0.26], 12, 1, 'S');
+    for (i = 0; i < 3; i++) plane(M, 'z', 1, zB + 0.451, -3.1 + i * 2.1, -3.1 + i * 2.1 + 2.0, 0.9, 2.2, 9, [1, 0.95, 0.9], 1, 1.3);
+    bx(M, -3.2, 2.35, zB, 3.2, 2.45, zB + 0.5, [0.15, 0.15, 0.17]);
+    colB(-3.2, zB, 3.2, zB + 0.45, 2.4, 'prop');
+    // neon sign (shop name) above clerk
+    var nm = rec.nameZh.replace(/\s*海濱大道/, ''), sg = IB.dec.add(512, 128, function (g, w, h) { paintNeonSign(g, w, h, nm.length > 8 ? nm.slice(0, 8) : nm, P.neon, gas ? 'GAS • SNACKS • 24H' : 'OPEN 24 HOURS'); });
+    dec(sg, 'z', 1, zB + 0.05, 0, 2.95, 3.8, 0.95, 1);
+    // coffee station
+    var cx0 = hw - 3.2, cx1 = hw - 0.5;
+    bx(M, cx0, 0, zB, cx1, 0.95, zB + 0.55, [0.3, 0.3, 0.33], 8, 1, 'SWE'); bx(M, cx0 - 0.04, 0.95, zB, cx1 + 0.04, 1.0, zB + 0.6, [0.15, 0.15, 0.17], 14, 1, 'SWET');
+    bx(M, cx0 + 0.2, 1.0, zB + 0.05, cx0 + 0.8, 1.55, zB + 0.5, [0.15, 0.15, 0.2], 12, 1, 'SWET'); bx(E, cx0 + 0.3, 1.2, zB + 0.5, cx0 + 0.45, 1.3, zB + 0.505, [0.3, 1, 0.5], 0, 0, 'S');
+    bx(M, cx0 + 1.0, 1.0, zB + 0.05, cx0 + 1.5, 1.45, zB + 0.45, [0.85, 0.85, 0.88], 12, 1, 'SWET');
+    for (i = 0; i < 4; i++) tube(M, cx0 + 1.7 + i * 0.13, 1.0, zB + 0.35, cx0 + 1.7 + i * 0.13, 1.14, zB + 0.35, 0.04, 0.05, 8, [0.95, 0.95, 0.95], true, true);
+    colB(cx0, zB, cx1, zB + 0.6, 1.5, 'prop');
+    // ATM + magazine rack near the door, trash, plant, mat
+    bx(M, hw - 0.7, 0, hd - 1.7, hw - 0.05, 1.5, hd - 0.9, [0.22, 0.25, 0.3], 12, 1, 'NSEWT'); plane(E, 'x', -1, hw - 0.71, hd - 1.55, hd - 1.05, 0.95, 1.35, 0, [0.3, 0.8, 1], 1, 1);
+    colB(hw - 0.7, hd - 1.7, hw - 0.05, hd - 0.9, 1.5, 'prop');
+    tube(M, -hw + 1.9, 0, hd - 0.7, -hw + 1.9, 0.8, hd - 0.7, 0.2, 0.22, 12, [0.25, 0.28, 0.3], true, false); colB(-hw + 1.7, hd - 0.9, -hw + 2.1, hd - 0.5, 1.0, 'prop');
+    plant(-hw + 0.7, hd - 0.7, 1.2);
+    rug(0, hd - 0.7, 1.6, 0.9, '#2a2c34', '#35f0c8', 1);
+    // posters + signs
+    var pal = [['#ff6b6b', '#ffb36b', '冰涼特價', '買二送一'], ['#4d79ff', '#4dd0ff', '新品上市', '限時優惠'], ['#7bd88f', '#2a9d8f', '鮮食便當', '現做現賣']];
+    for (i = 0; i < 3; i++) { var pp = pal[i], pr = IB.dec.add(128, 192, (function (a, bb2, h, s) { return function (g, w, hh) { paintPoster(g, w, hh, a, bb2, h, s); }; })(pp[0], pp[1], pp[2], pp[3])); dec(pr, 'x', -1, hw, -2.2 + i * 1.6, 2.75, 0.6, 0.85, 0.95); }
+    var op = IB.dec.add(192, 64, function (g, w, h) { paintNeonSign(g, w, h, '營業中', '#ff4d6d'); }); dec(op, 'z', -1, hd, 0, 2.7, 1.0, 0.33, 1);
+    var ex = IB.dec.add(128, 40, function (g, w, h) { g.fillStyle = '#0a5a2a'; g.fillRect(0, 0, w, h); plainText(g, '出口 EXIT', w / 2, h / 2, 22, '#e8ffe8'); }); dec(ex, 'z', -1, hd, 0, 2.6, 0.7, 0.22, 1);
+  }
+
+  // ---------- gun shop ----------
+  function rifle(x, y, z, col, wood, len) {
+    var M = IB.M; len = len || 1;
+    bx(M, x - 0.42 * len, y - 0.035, z, x - 0.12 * len, y + 0.05, z + 0.05, wood, 2, 1, 'NSET');   // stock
+    bx(M, x - 0.14 * len, y - 0.04, z, x + 0.2 * len, y + 0.05, z + 0.055, col);                    // receiver
+    tube(M, x + 0.2 * len, y + 0.012, z + 0.027, x + 0.62 * len, y + 0.012, z + 0.027, 0.014, 0.011, 7, [0.1, 0.1, 0.12], true, true);
+    bx(M, x + 0.2 * len, y - 0.04, z, x + 0.5 * len, y + 0.0, z + 0.05, wood, 2, 1, 'NSET');       // handguard
+    bx(M, x + 0.0, y - 0.15, z + 0.005, x + 0.07, y - 0.04, z + 0.05, [0.12, 0.12, 0.13]);           // magazine
+    tube(M, x - 0.05, y + 0.07, z + 0.027, x + 0.17, y + 0.07, z + 0.027, 0.02, 0.02, 8, [0.08, 0.08, 0.1], true, true);   // scope
+  }
+  function pistol(x, y, z, col) {
+    var M = IB.M; bx(M, x, y, z, x + 0.2, y + 0.045, z + 0.03, col); bx(M, x, y - 0.12, z, x + 0.05, y, z + 0.03, [0.12, 0.12, 0.14]);
+    bx(M, x + 0.2, y + 0.005, z + 0.008, x + 0.24, y + 0.03, z + 0.022, [0.08, 0.08, 0.1]);
+  }
+  function buildGun(rec) {
+    var M = IB.M, E = IB.E, W = IB.W, D = IB.Dp, hw = W / 2, hd = D / 2, H = IB.H, zB = -hd, i, k;
+    shell({
+      floorCell: 8, floorCol: [0.5, 0.52, 0.56], floorTile: 2, ceilCell: 6, ceilCol: [0.3, 0.31, 0.34], backdrop: 'city',
+      wall: { lowH: 0, upCell: 11, upCol: [0.42, 0.44, 0.5], tile: 1.2 }, base: [0.12, 0.12, 0.14], crown: [0.1, 0.1, 0.12], frame: [0.1, 0.1, 0.12],
+      south: [{ a0: -0.9, a1: 0.9, y0: 0, y1: 2.4 }, { a0: -hw + 1.0, a1: -1.9, y0: 1.0, y1: 2.6 }, { a0: 1.9, a1: hw - 1.0, y0: 1.0, y1: 2.6 }]
+    });
+    // track lights + cameras
+    for (i = -2; i <= 2; i++) { bx(M, i * 2.2 - 0.08, H - 0.2, -hd + 0.5, i * 2.2 + 0.08, H, -hd + 0.7, [0.1, 0.1, 0.12]); sphere(E, i * 2.2, H - 0.22, -hd + 0.6, 0.07, 0.05, 0.07, [1, 0.9, 0.7], 6, 4); }
+    bx(M, -hw, H - 0.07, -hd + 0.4, hw, H, -hd + 0.5, [0.12, 0.12, 0.14], 0, 0, 'NSEW');
+    for (i = -1; i <= 1; i += 2) { sphere(M, i * 4.5, H - 0.1, 0, 0.16, 0.12, 0.16, [0.12, 0.12, 0.14], 8, 4); sphere(E, i * 4.5, H - 0.2, 0.0, 0.03, 0.02, 0.03, [1, 0.1, 0.1], 5, 3); }
+    addLight(-3, 3.0, -1.5, 0xffe0b0, 1.0, 15); addLight(3, 3.0, 0.5, 0xffd0a0, 0.9, 15);
+    // back wall display: rows of rifles and shotguns on the slat wall
+    for (k = 0; k < 2; k++) {
+      var rowY = 2.35 - k * 0.7;
+      bx(E, -hw + 0.6, rowY + 0.28, zB + 0.04, hw - 0.6, rowY + 0.31, zB + 0.1, [1, 0.85, 0.6], 0, 0, 'S');
+      for (i = 0; i < 5; i++) rifle(-hw + 2.0 + i * 2.0 - 0.1, rowY, zB + 0.1, k ? [0.12, 0.12, 0.14] : [0.16, 0.17, 0.19], k ? [0.38, 0.22, 0.12] : [0.13, 0.13, 0.15], 1.1);
+    }
+    bx(M, -hw + 0.4, 0, zB, hw - 0.4, 1.0, zB + 0.55, [0.2, 0.15, 0.12], 2, 1, 'SEWT');
+    for (i = 0; i < 8; i++) bx(M, -hw + 1.0 + i * 1.3, 1.0, zB + 0.1, -hw + 1.0 + i * 1.3 + 0.36, 1.2, zB + 0.4, [0.2 + (i % 3) * 0.2, 0.35, 0.2], 9, 0.4, 'S');
+    colB(-hw + 0.4, zB, hw - 0.4, zB + 0.55, 2, 'prop');
+    // neon sign
+    var sg = IB.dec.add(512, 128, function (g, w, h) { paintNeonSign(g, w, h, 'AMMU-SWARM', '#ff3b3b', '槍械 • 彈藥 • 配件'); });
+    dec(sg, 'z', 1, zB + 0.06, 0, 3.05, 4.2, 1.05, 1);
+    // glass counter
+    var cz0 = zB + 1.5, cz1 = cz0 + 0.9, cx0 = -4.2, cx1 = 4.2;
+    bx(M, cx0, 0, cz0, cx1, 0.55, cz1, [0.18, 0.12, 0.1], 2, 1, 'NSEW'); bx(M, cx0, 0, cz0, cx1, 0.1, cz1, [0.07, 0.07, 0.08], 0, 0, 'NSEW');
+    plane(M, 'y', 1, 0.55, cx0, cx1, cz0, cz1, 13, [0.55, 0.1, 0.14], 0.6, 0.6, null);
+    for (i = 0; i < 6; i++) { pistol(cx0 + 0.5 + i * 1.3, 0.58, cz0 + 0.3, i % 2 ? [0.1, 0.1, 0.12] : [0.55, 0.56, 0.6]); pistol(cx0 + 0.6 + i * 1.3, 0.58, cz0 + 0.62, [0.14, 0.14, 0.16]); }
+    plane(IB.G, 'z', 1, cz1, cx0, cx1, 0.55, 1.1, 0, [1, 1, 1], 1, 1); plane(IB.G, 'y', 1, 1.1, cx0, cx1, cz0, cz1, 0, [1, 1, 1], 1, 1);
+    plane(IB.G, 'x', -1, cx0, cz0, cz1, 0.55, 1.1, 0, [1, 1, 1], 1, 1); plane(IB.G, 'x', 1, cx1, cz0, cz1, 0.55, 1.1, 0, [1, 1, 1], 1, 1);
+    bx(M, cx0 - 0.03, 1.1, cz0 - 0.03, cx1 + 0.03, 1.15, cz0 + 0.04, [0.1, 0.1, 0.12]); bx(M, cx0 - 0.03, 1.1, cz1 - 0.04, cx1 + 0.03, 1.15, cz1 + 0.03, [0.1, 0.1, 0.12]);
+    bx(M, cx0 - 0.03, 0.55, cz1 - 0.01, cx1 + 0.03, 0.6, cz1 + 0.03, [0.1, 0.1, 0.12]);
+    bx(E, cx0 + 0.1, 1.07, cz0 + 0.1, cx1 - 0.1, 1.09, cz1 - 0.1, [1, 0.95, 0.85], 0, 0, 'T');
+    colB(cx0 - 0.04, cz0 - 0.04, cx1 + 0.04, cz1 + 0.04, 1.45, 'prop');
+    register(-3.4, 1.15, cz0 + 0.25, Math.PI); register(3.4, 1.15, cz0 + 0.25, Math.PI);
+    // ammo shelving east wall and gear wall west
+    gondola(hw - 0.3, 0.2, hd * 2 - 4.2, 'z', 2.0, [1, 0.85, 0.6], true, 9);
+    gondola(-hw + 0.3, 0.6, hd * 2 - 5, 'z', 1.9, [0.8, 0.95, 0.8], true, 9);
+    // targets on the west wall (decals)
+    var tg = IB.dec.add(128, 160, function (g, w, h) {
+      g.fillStyle = '#e9e2cf'; g.fillRect(0, 0, w, h); g.translate(w / 2, h * 0.55);
+      for (var r = 5; r >= 1; r--) { g.fillStyle = r % 2 ? '#1a1a1a' : '#e9e2cf'; g.beginPath(); g.arc(0, 0, r * 11, 0, 6.3); g.fill(); g.strokeStyle = '#999'; g.stroke(); }
+      g.fillStyle = '#d22'; g.beginPath(); g.arc(0, 0, 5, 0, 6.3); g.fill(); g.fillStyle = '#111'; for (var q = 0; q < 6; q++) { g.beginPath(); g.arc((q * 7 % 29) - 14, (q * 11 % 31) - 15, 2, 0, 6.3); g.fill(); }
+    });
+    for (i = 0; i < 3; i++) dec(tg, 'x', 1, -hw, -2.4 + i * 2.4, 2.55, 0.7, 0.9, 1);
+    // wall notices
+    var nt = IB.dec.add(192, 128, function (g, w, h) { g.fillStyle = '#f4efe0'; g.fillRect(0, 0, w, h); g.fillStyle = '#b22'; g.fillRect(0, 0, w, 30); plainText(g, '店內規定', w / 2, 15, 22, '#fff'); plainText(g, '槍枝禁止裝彈', w / 2, 58, 18, '#222'); plainText(g, '購買需成年', w / 2, 84, 18, '#222'); plainText(g, '禁止外借', w / 2, 108, 18, '#222'); });
+    dec(nt, 'x', -1, hw, -1, 2.6, 0.9, 0.6, 1);
+    // vest mannequins + display stand + safe
+    for (i = -1; i <= 1; i += 2) { mannequin(i * 3.7, 0.6, [0.35, 0.38, 0.28]); bx(M, i * 3.7 - 0.2, 1.0, 0.6 - 0.12, i * 3.7 + 0.2, 1.42, 0.6 + 0.12, [0.22, 0.25, 0.18], 13, 0.4, 'NSEWT'); }
+    bx(M, -hw + 0.3, 0, hd - 2.5, -hw + 1.3, 1.1, hd - 1.2, [0.2, 0.22, 0.24], 12, 1, 'NSEWT'); tube(M, -hw + 1.32, 0.6, hd - 1.85, -hw + 1.38, 0.6, hd - 1.85, 0.12, 0.12, 12, [0.7, 0.7, 0.72], true, true);
+    colB(-hw + 0.3, hd - 2.5, -hw + 1.3, hd - 1.2, 1.2, 'prop');
+    rug(0, hd - 0.7, 1.6, 0.9, '#1c1d22', '#ff3b3b', 1);
+    var op = IB.dec.add(192, 64, function (g, w, h) { paintNeonSign(g, w, h, '營業中', '#ff9a3b'); }); dec(op, 'z', -1, hd, 0, 2.7, 1.0, 0.33, 1);
+    var ex = IB.dec.add(128, 40, function (g, w, h) { g.fillStyle = '#0a5a2a'; g.fillRect(0, 0, w, h); plainText(g, '出口 EXIT', w / 2, h / 2, 22, '#e8ffe8'); }); dec(ex, 'z', -1, hd, 0, 2.6, 0.7, 0.22, 1);
+  }
+
+  // ---------- wall shelf with shoes / caps / bags ----------
+  function wallShelf(axis, f, sg, a0, a1, h, depth, tiers) {
+    var M = IB.M, t, n, a, yb, step = (h - 0.2) / tiers, d2 = depth / 2, cols = [[0.85, 0.2, 0.2], [0.2, 0.4, 0.85], [0.95, 0.85, 0.3], [0.2, 0.7, 0.45], [0.9, 0.9, 0.92], [0.12, 0.12, 0.14], [0.8, 0.45, 0.2]];
+    function B(x0, y0, z0, x1, y1, z1, c, m) { bx(M, x0, y0, z0, x1, y1, z1, c, 0, 0, m); }
+    if (axis === 'x') { B(Math.min(f, f + sg * 0.03), 0, a0, Math.max(f, f + sg * 0.03), h, a1, [0.88, 0.86, 0.82]); } else { B(a0, 0, Math.min(f, f + sg * 0.03), a1, h, Math.max(f, f + sg * 0.03), [0.88, 0.86, 0.82]); }
+    for (t = 0; t < tiers; t++) {
+      yb = 0.25 + t * step;
+      var q0 = f + sg * 0.03, q1 = f + sg * depth;
+      if (axis === 'x') B(Math.min(q0, q1), yb - 0.03, a0, Math.max(q0, q1), yb, a1, [0.95, 0.95, 0.96]); else B(a0, yb - 0.03, Math.min(q0, q1), a1, yb, Math.max(q0, q1), [0.95, 0.95, 0.96]);
+      for (a = a0 + 0.3; a < a1 - 0.25; a += 0.42) {
+        var c = cols[Math.floor(IB.rg() * cols.length)], kind = (t + Math.round(a * 3)) % 3, px = axis === 'x' ? f + sg * d2 : a, pz = axis === 'x' ? a : f + sg * d2;
+        if (kind === 0) { bx(M, px - 0.1, yb, pz - 0.1, px + 0.1, yb + 0.05, pz + 0.1, [0.95, 0.95, 0.95]); bx(M, px - 0.09, yb + 0.05, pz - 0.09, px + 0.09, yb + 0.15, pz + 0.04, c); }
+        else if (kind === 1) { sphere(M, px, yb + 0.03, pz, 0.11, 0.1, 0.11, c, 8, 4); bx(M, px - 0.07, yb, pz + (axis === 'x' ? -sg * 0.05 : sg * 0.05) - 0.07, px + 0.07, yb + 0.02, pz + 0.07, mulc(c, 0.7)); }
+        else { bx(M, px - 0.12, yb, pz - 0.08, px + 0.12, yb + 0.2, pz + 0.08, c); tube(M, px - 0.05, yb + 0.2, pz, px + 0.05, yb + 0.2, pz, 0.03, 0.03, 6, [0.15, 0.15, 0.15], true, true); }
+      }
+    }
+    if (axis === 'x') colB(Math.min(f, f + sg * depth), a0, Math.max(f, f + sg * depth), a1, h, 'prop'); else colB(a0, Math.min(f, f + sg * depth), a1, Math.max(f, f + sg * depth), h, 'prop');
+  }
+  function roundRack(x, z, palette) {
+    var M = IB.M, i;
+    vtube(M, x, 0, z, 0.25, 0.25, 0.04, 14, [0.12, 0.12, 0.14]); vtube(M, x, 0.04, z, 0.025, 0.025, 1.6, 7, [0.75, 0.76, 0.8]);
+    vtube(M, x, 1.6, z, 0.58, 0.58, 0.03, 18, [0.78, 0.8, 0.84]);
+    for (i = 0; i < 12; i++) { var a = i / 12 * 6.28319, c = palette[i % palette.length]; tube(M, x + Math.cos(a) * 0.5, 0.62, z + Math.sin(a) * 0.5, x + Math.cos(a) * 0.5, 1.54, z + Math.sin(a) * 0.5, 0.17, 0.05, 8, c, false, true); }
+    colB(x - 0.65, z - 0.65, x + 0.65, z + 0.65, 1.8, 'prop');
+  }
+
+  // ---------- clothes shop ----------
+  function buildClothes(rec) {
+    var M = IB.M, E = IB.E, W = IB.W, D = IB.Dp, hw = W / 2, hd = D / 2, H = IB.H, zB = -hd, i, k, pal = [[0.85, 0.2, 0.3], [0.2, 0.45, 0.85], [0.95, 0.8, 0.25], [0.25, 0.7, 0.5], [0.9, 0.9, 0.92], [0.15, 0.17, 0.22], [0.75, 0.35, 0.75], [0.95, 0.55, 0.2]];
+    shell({
+      floorCell: 2, floorCol: [0.84, 0.66, 0.46], floorTile: 2, ceilCell: 5, ceilCol: [0.96, 0.95, 0.95], backdrop: 'city',
+      wall: { lowH: 0, upCell: 5, upCol: [0.96, 0.93, 0.95], tile: 2 }, northWall: { lowH: 0, upCell: 5, upCol: [0.93, 0.62, 0.72], tile: 2 }, base: [0.35, 0.28, 0.3], crown: [0.9, 0.88, 0.9], frame: [0.15, 0.13, 0.15],
+      south: [{ a0: -0.9, a1: 0.9, y0: 0, y1: 2.4 }, { a0: -hw + 1.0, a1: -1.9, y0: 0.5, y1: 2.8 }, { a0: 1.9, a1: hw - 1.0, y0: 0.5, y1: 2.8 }]
+    });
+    for (i = -2; i <= 2; i++) { bx(M, i * 2.6 - 0.06, H - 0.2, -1.5, i * 2.6 + 0.06, H, 2.5, [0.12, 0.12, 0.14]); }
+    for (i = -2; i <= 2; i++) for (k = 0; k < 3; k++) { var tz = -1 + k * 1.5; tube(M, i * 2.6, H - 0.2, tz, i * 2.6, H - 0.38, tz, 0.07, 0.09, 8, [0.12, 0.12, 0.14], false, true); sphere(E, i * 2.6, H - 0.4, tz, 0.06, 0.04, 0.06, [1, 0.92, 0.75], 6, 3); }
+    addLight(-3, 3.0, 1.5, 0xfff0e0, 1.0, 16); addLight(3, 3.0, -1.5, 0xffe8e8, 0.9, 16); addLight(2.0, 2.8, -3.8, 0xfff4e8, 0.7, 10);
+    // fitting rooms (3 stalls) on the north wall west part
+    var sx = [-6.6, -4.87, -3.13, -1.4], cc = [[0.82, 0.28, 0.45], [0.3, 0.5, 0.82], [0.9, 0.72, 0.3]], mr = IB.dec.add(128, 256, function (g, w, h) { paintMirror(g, w, h, '#f5b5c8'); });
+    for (i = 0; i < 4; i++) { bx(M, sx[i] - 0.03, 0, zB, sx[i] + 0.03, 2.65, zB + 1.9, [0.97, 0.95, 0.92], 5, 2); colB(sx[i] - 0.03, zB, sx[i] + 0.03, zB + 1.9, 2.7, 'prop'); }
+    bx(M, sx[0], 2.65, zB, sx[3], 2.72, zB + 1.9, [0.9, 0.9, 0.92], 0, 0, 'NSEWT');
+    tube(M, sx[0], 2.55, zB + 1.85, sx[3], 2.55, zB + 1.85, 0.02, 0.02, 6, [0.8, 0.8, 0.84], true, true);
+    for (i = 0; i < 3; i++) {
+      var x0 = sx[i] + 0.06, x1 = sx[i + 1] - 0.06, zc = zB + 1.85;
+      if (i === 1) drape(M, x0, x0 + 0.55, 0.25, 2.55, zc, 0.05, 2, cc[i]); else drape(M, x0, x1, 0.25, 2.55, zc, 0.06, 3, cc[i]);
+      if (i === 1) drape(M, x1 - 0.5, x1, 0.25, 2.55, zc, 0.05, 2, cc[i]);
+      dec(mr, 'z', 1, zB, (sx[i] + sx[i + 1]) / 2, 1.5, 0.9, 1.8, 0.9);
+      bx(M, (sx[i] + sx[i + 1]) / 2 - 0.4, 0, zB + 0.1, (sx[i] + sx[i + 1]) / 2 + 0.4, 0.45, zB + 0.55, [0.55, 0.38, 0.25], 2, 1);
+      bx(E, (sx[i] + sx[i + 1]) / 2 - 0.3, 2.62, zB + 0.2, (sx[i] + sx[i + 1]) / 2 + 0.3, 2.64, zB + 0.8, [1, 0.96, 0.85], 0, 0, 'T');
+    }
+    var fs = IB.dec.add(256, 64, function (g, w, h) { paintNeonSign(g, w, h, '試衣間', '#ff7ac8', 'FITTING ROOMS'); }); dec(fs, 'z', 1, zB, -4.0, 3.0, 2.2, 0.55, 1);
+    // big mirror + wardrobe spot
+    var mb = IB.dec.add(256, 192, function (g, w, h) { paintMirror(g, w, h, '#fbd6a8'); });
+    dec(mb, 'z', 1, zB, 2.0, 1.5, 3.4, 2.5, 0.95);
+    var gold = [0.86, 0.68, 0.3];
+    bx(M, 0.2, 0.1, zB, 3.8, 0.28, zB + 0.1, gold); bx(M, 0.2, 2.72, zB, 3.8, 2.82, zB + 0.1, gold); bx(M, 0.12, 0.1, zB, 0.3, 2.82, zB + 0.1, gold); bx(M, 3.7, 0.1, zB, 3.88, 2.82, zB + 0.1, gold);
+    bx(E, 0.3, 2.9, zB, 3.7, 2.96, zB + 0.28, [1, 0.95, 0.8], 0, 0, 'SB'); plane(E, 'y', -1, 2.9, 0.3, 3.7, zB, zB + 0.28, 0, [1, 0.95, 0.8], 1, 1);
+    rug(2.0, -3.0, 2.6, 1.8, '#c46a8a', '#f6e1c6', 0.9);
+    var ms = IB.dec.add(256, 64, function (g, w, h) { paintNeonSign(g, w, h, rec.nameZh.slice(0, 6), '#ffd23f'); }); dec(ms, 'z', 1, zB, 5.2, 2.7, 2.0, 0.5, 1);
+    // counter (east) + shelves behind
+    counterBox(4.6, -0.2, 5.4, 3.0, 1.05, [0.88, 0.5, 0.62], [0.93, 0.93, 0.95], 5);
+    register(5.0, 1.11, 1.4, Math.PI / 2);
+    for (i = 0; i < 3; i++) bx(M, 4.7, 1.05, 2.4 - i * 0.55, 5.1, 1.35, 2.7 - i * 0.55, pal[i * 2], 10, 0.3, 'NSEWT');
+    wallShelf('x', hw, -1, -0.4, 3.4, 2.5, 0.35, 5);
+    // north wall east: hats and shoes
+    wallShelf('z', zB, 1, 4.2, 6.9, 2.4, 0.4, 5);
+    // west wall: folded stacks + hanging rail with garments
+    gondola(-hw + 0.3, 0.6, 5.6, 'z', 2.2, null, true, 10);
+    tube(M, -hw + 1.15, 1.7, -2.2, -hw + 1.15, 1.7, 3.3, 0.018, 0.018, 6, [0.8, 0.82, 0.86], true, true);
+    for (i = 0; i < 22; i++) { var gz = -2.1 + i * 0.25, gc = pal[(i * 3) % pal.length]; tube(M, -hw + 1.15, 1.7, gz, -hw + 1.15, 1.62, gz, 0.006, 0.006, 3, [0.7, 0.7, 0.7], false, false); bx(M, -hw + 0.95, 0.85, gz - 0.035, -hw + 1.35, 1.62, gz + 0.035, gc, 13, 0.5, 'NSEWT'); }
+    colB(-hw + 0.85, -2.3, -hw + 1.45, 3.4, 1.9, 'prop');
+    // center: round racks, folded table
+    roundRack(-3.3, 0.6, pal); roundRack(3.2, -1.2, [pal[2], pal[5], pal[1], pal[0], pal[6]]);
+    bx(M, -1.6, 0, -1.7, 0.6, 0.78, -0.6, [0.62, 0.45, 0.3], 2, 1, 'NSEW'); bx(M, -1.65, 0.78, -1.75, 0.65, 0.84, -0.55, [0.7, 0.52, 0.34], 2, 1, 'NSEWT');
+    for (i = 0; i < 4; i++) bx(M, -1.5 + i * 0.5, 0.84, -1.6, -1.15 + i * 0.5, 1.12, -1.2, pal[(i * 2 + 1) % pal.length], 10, 0.35, 'NSEWT');
+    for (i = 0; i < 3; i++) bx(M, -1.4 + i * 0.6, 0.84, -1.05, -1.0 + i * 0.6, 1.04, -0.7, pal[(i * 3 + 2) % pal.length], 10, 0.35, 'NSEWT');
+    colB(-1.65, -1.75, 0.65, -0.55, 1.45, 'prop');
+    // mannequins in the front windows
+    mannequin(-4.4, 3.9, pal[0]); mannequin(-2.9, 3.9, pal[1]); mannequin(4.4, 3.9, pal[5], [0.85, 0.7, 0.58]);
+    plant(-hw + 0.7, hd - 0.8, 1.1); plant(hw - 0.7, hd - 0.8, 1.2);
+    rug(0, hd - 0.7, 1.6, 0.9, '#3a2a30', '#ffd23f', 1);
+    var op = IB.dec.add(192, 64, function (g, w, h) { paintNeonSign(g, w, h, '營業中', '#ff7ac8'); }); dec(op, 'z', -1, hd, 0, 2.7, 1.0, 0.33, 1);
+    var ex = IB.dec.add(128, 40, function (g, w, h) { g.fillStyle = '#0a5a2a'; g.fillRect(0, 0, w, h); plainText(g, '出口 EXIT', w / 2, h / 2, 22, '#e8ffe8'); }); dec(ex, 'z', -1, hd, 0, 2.6, 0.7, 0.22, 1);
+    var sale = IB.dec.add(128, 192, function (g, w, h) { paintPoster(g, w, h, '#ff4d8d', '#ffb347', 'SALE', '新品上架'); }); dec(sale, 'x', 1, -hw, -3.6, 2.2, 0.8, 1.15, 0.95);
+  }
+
+  // ---------- cafe ----------
+  function buildCafe(rec) {
+    var M = IB.M, E = IB.E, W = IB.W, D = IB.Dp, hw = W / 2, hd = D / 2, H = IB.H, zB = -hd, i, wood = [0.45, 0.28, 0.16];
+    shell({
+      floorCell: 2, floorCol: [0.6, 0.4, 0.26], floorTile: 2, ceilCell: 2, ceilCol: [0.4, 0.28, 0.2], backdrop: 'city',
+      wall: { lowH: 1.1, lowCell: 2, lowCol: [0.45, 0.3, 0.2], upCell: 7, upCol: [0.86, 0.52, 0.4], tile: 1.5, rail: [0.3, 0.2, 0.12] }, base: [0.22, 0.15, 0.1], crown: [0.3, 0.2, 0.13], frame: [0.2, 0.14, 0.1],
+      south: [{ a0: -0.9, a1: 0.9, y0: 0, y1: 2.4 }, { a0: -hw + 0.8, a1: -1.9, y0: 0.7, y1: 2.7 }, { a0: 1.9, a1: hw - 0.8, y0: 0.7, y1: 2.7 }],
+      east: [{ a0: -1.4, a1: 2.2, y0: 0.9, y1: 2.5 }]
+    });
+    for (i = -1; i <= 1; i += 2) { pendant(i * 3.6, 0.5, 1.7, 0.28, [0.85, 0.5, 0.2]); pendant(i * 3.6, 3.0, 1.7, 0.28, [0.85, 0.5, 0.2]); }
+    for (i = -2; i <= 2; i++) pendant(i * 1.6, -2.7, 2.0, 0.2, [0.2, 0.2, 0.22]);
+    addLight(-3.5, 2.6, 1.2, 0xffc890, 1.1, 14); addLight(3.5, 2.6, 1.2, 0xffc890, 1.0, 14); addLight(0, 2.6, -3.0, 0xffe0b0, 0.8, 10);
+    // bar
+    counterBox(-4.2, -3.2, 4.2, -2.3, 1.1, wood, [0.22, 0.22, 0.25], 2);
+    for (i = 0; i < 6; i++) { var sx = [-3.9, -2.7, -1.5, 1.5, 2.7, 3.9][i]; vtube(IB.M, sx, 0, -1.65, 0.2, 0.22, 0.04, 12, [0.15, 0.15, 0.17]); vtube(M, sx, 0.04, -1.65, 0.03, 0.03, 0.62, 6, [0.7, 0.7, 0.74]); vtube(M, sx, 0.66, -1.65, 0.19, 0.19, 0.08, 14, [0.7, 0.2, 0.18]); colB(sx - 0.2, -1.85, sx + 0.2, -1.45, 0.8, 'prop'); }
+    bx(M, -5.5, 0, zB, 5.5, 0.95, zB + 0.5, wood, 2, 1, 'SEWT'); bx(M, -5.55, 0.95, zB, 5.55, 1.0, zB + 0.55, [0.2, 0.2, 0.22], 14, 1, 'NSEWT');
+    for (i = 0; i < 2; i++) { bx(M, -5.4, 1.5 + i * 0.5, zB, 5.4, 1.54 + i * 0.5, zB + 0.28, [0.4, 0.26, 0.15], 2, 1, 'SEWT'); }
+    var jc = [[0.85, 0.3, 0.2], [0.95, 0.85, 0.5], [0.3, 0.6, 0.4], [0.9, 0.9, 0.9], [0.55, 0.3, 0.2]];
+    for (i = 0; i < 22; i++) { var jx = -5.2 + i * 0.48, jy = 1.54 + (i % 2) * 0.5; if (i % 3 === 0) tube(M, jx, jy, zB + 0.14, jx, jy + 0.2, zB + 0.14, 0.07, 0.07, 8, [0.85, 0.9, 0.95], true, true); else tube(M, jx, jy, zB + 0.14, jx, jy + 0.12, zB + 0.14, 0.05, 0.04, 8, jc[i % 5], true, true); }
+    colB(-5.5, zB, 5.5, zB + 0.55, 2, 'prop');
+    // espresso machine, grinder, pastry case
+    bx(M, -2.5, 1.0, zB + 0.05, -1.2, 1.5, zB + 0.45, [0.78, 0.8, 0.84], 12, 1, 'NSEWT'); bx(M, -2.5, 1.5, zB + 0.05, -1.2, 1.55, zB + 0.45, [0.2, 0.2, 0.22], 0, 0, 'NSEWT');
+    for (i = 0; i < 3; i++) { tube(M, -2.3 + i * 0.4, 1.12, zB + 0.45, -2.3 + i * 0.4, 1.12, zB + 0.62, 0.04, 0.04, 8, [0.15, 0.15, 0.17], true, true); }
+    tube(M, -0.7, 1.0, zB + 0.25, -0.7, 1.45, zB + 0.25, 0.1, 0.07, 10, [0.15, 0.15, 0.17], true, true); tube(M, -0.7, 1.45, zB + 0.25, -0.7, 1.62, zB + 0.25, 0.07, 0.12, 10, [0.8, 0.8, 0.84], true, true);
+    bx(M, 1.8, 1.1, -3.1, 3.5, 1.2, -2.4, [0.3, 0.2, 0.14], 2, 1, 'NSEWT'); plane(M, 'z', 1, -2.4, 1.8, 3.5, 1.2, 1.6, 10, [1, 0.95, 0.9], 0.6, 0.4); bx(M, 1.8, 1.2, -3.1, 3.5, 1.6, -3.05, [1, 1, 1], 0, 0, 'S');
+    plane(IB.G, 'z', 1, -2.38, 1.8, 3.5, 1.2, 1.6, 0, [1, 1, 1], 1, 1); plane(IB.G, 'y', 1, 1.6, 1.8, 3.5, -3.1, -2.38, 0, [1, 1, 1], 1, 1);
+        register(-3.6, 1.1, -2.7, Math.PI);
+    var mn = IB.dec.add(512, 200, function (g, w, h) {
+      g.fillStyle = '#1f2d26'; g.fillRect(0, 0, w, h); g.strokeStyle = '#6b4a2a'; g.lineWidth = 10; g.strokeRect(5, 5, w - 10, h - 10);
+      plainText(g, '今日咖啡菜單', w / 2, 30, 32, '#fff3c8'); var it = [['美式', '$60'], ['拿鐵', '$85'], ['卡布奇諾', '$85'], ['焦糖瑪奇朵', '$95'], ['可頌 / 鬆餅', '$55']];
+      for (var q = 0; q < it.length; q++) { plainText(g, it[q][0], 80, 70 + q * 26, 22, '#e8e8e8', 'left', 'normal'); plainText(g, it[q][1], w - 80, 70 + q * 26, 22, '#ffd27a', 'right', 'normal'); g.fillStyle = 'rgba(255,255,255,0.25)'; g.fillRect(220, 76 + q * 26, w - 380, 1); }
+    });
+    dec(mn, 'z', 1, zB, 0, 2.75, 4.4, 1.2, 0.95);
+    var sg = IB.dec.add(256, 96, function (g, w, h) { paintNeonSign(g, w, h, '咖啡 CAFE', '#ffb86b'); }); dec(sg, 'x', 1, -hw, -0.6, 2.35, 2.2, 0.8, 1);
+    // tables and chairs
+    var tp = [[-4.2, 0.4], [-4.2, 2.9], [4.2, 0.4], [4.2, 2.9]];
+    for (i = 0; i < 4; i++) { var t = tp[i]; roundTable(t[0], t[1], 0.48, [0.85, 0.7, 0.5]); chair(t[0] - 0.8, t[1], Math.PI / 2, [0.25, 0.17, 0.12], [0.75, 0.3, 0.25]); chair(t[0] + 0.8, t[1], -Math.PI / 2, [0.25, 0.17, 0.12], [0.75, 0.3, 0.25]); tube(M, t[0], 0.75, t[1], t[0], 0.86, t[1], 0.04, 0.035, 8, [0.95, 0.95, 0.95], true, true); }
+    plant(-hw + 0.6, -1.4, 1.3); plant(hw - 0.6, 3.6, 1.2); plant(hw - 0.6, -2.0, 1.0);
+    for (i = 0; i < 14; i++) sphere(E, -5.6 + i * 0.8, 3.15 - Math.sin(i / 13 * 3.14159) * 0.3, zB + 0.25, 0.045, 0.045, 0.045, [1, 0.85, 0.5], 5, 3);
+    rug(0, hd - 0.7, 1.6, 0.9, '#3a2418', '#ffb86b', 1);
+    var op = IB.dec.add(192, 64, function (g, w, h) { paintNeonSign(g, w, h, '營業中', '#ff9a3b'); }); dec(op, 'z', -1, hd, 0, 2.7, 1.0, 0.33, 1);
+    var ex = IB.dec.add(128, 40, function (g, w, h) { g.fillStyle = '#0a5a2a'; g.fillRect(0, 0, w, h); plainText(g, '出口 EXIT', w / 2, h / 2, 22, '#e8ffe8'); }); dec(ex, 'z', -1, hd, 0, 2.6, 0.7, 0.22, 1);
+  }
+
+  // ---------- safehouse apartment / house / stilt cabin ----------
+  function buildHome(rec) {
+    var M = IB.M, E = IB.E, W = IB.W, D = IB.Dp, hw = W / 2, hd = D / 2, H = IB.H, zB = -hd, i, th = rec.theme, rustic = th === 'stilt';
+    var T = th === 'jason' ? { fl: [0.5, 0.33, 0.22], wl: [0.84, 0.8, 0.72], ac: [0.24, 0.32, 0.48], sofa: [0.45, 0.28, 0.2], bed: [0.22, 0.3, 0.5], bd: 'suburb', cab: [0.35, 0.25, 0.2] } :
+      (rustic ? { fl: [0.42, 0.3, 0.2], wl: [0.6, 0.42, 0.27], ac: [0.52, 0.36, 0.24], sofa: [0.3, 0.45, 0.36], bed: [0.55, 0.35, 0.3], bd: 'swamp', cab: [0.45, 0.32, 0.2] } :
+        { fl: [0.86, 0.68, 0.48], wl: [0.97, 0.92, 0.87], ac: [0.36, 0.66, 0.63], sofa: [0.8, 0.46, 0.56], bed: [0.92, 0.52, 0.46], bd: 'city', cab: [0.9, 0.9, 0.92] } );
+    shell({
+      floorCell: 2, floorCol: T.fl, floorTile: 2, ceilCell: rustic ? 2 : 5, ceilCol: rustic ? [0.38, 0.27, 0.18] : [0.97, 0.96, 0.94], backdrop: T.bd,
+      wall: { lowH: rustic ? 0 : 0.0, upCell: rustic ? 2 : 5, upCol: T.wl, tile: 2 }, northWall: { lowH: 0, upCell: rustic ? 2 : 5, upCol: T.ac, tile: 2 }, base: [0.3, 0.24, 0.2], crown: rustic ? [0.3, 0.2, 0.12] : [0.95, 0.94, 0.92], frame: [0.28, 0.22, 0.18],
+      south: [{ a0: -0.9, a1: 0.9, y0: 0, y1: 2.2 }, { a0: -5.0, a1: -2.6, y0: 0.9, y1: 2.2 }, { a0: 2.6, a1: 5.0, y0: 0.9, y1: 2.2 }],
+      east: [{ a0: -0.2, a1: 3.4, y0: 0.7, y1: 2.3 }]
+    });
+    if (rustic) for (i = -3; i <= 3; i++) bx(M, i * 2.0 - 0.12, H - 0.25, -hd, i * 2.0 + 0.12, H, hd, [0.3, 0.2, 0.12], 2, 1, 'NSEW');
+    else { ceilLight(-3.5, -1, 1.0, 1.0, [1, 0.96, 0.86]); ceilLight(3.5, 0, 1.0, 1.0, [1, 0.96, 0.86]); ceilLight(-4.5, 2.5, 1.0, 1.0, [1, 0.96, 0.86]); }
+    addLight(0.5, 2.6, -0.6, 0xffe8c8, 1.0, 14); addLight(-4.5, 2.6, 2.2, 0xfff0d8, 0.8, 11);
+    // kitchen west wall
+    counterBox(-hw, 0.6, -hw + 0.7, 3.3, 0.92, T.cab, rustic ? [0.35, 0.28, 0.2] : [0.85, 0.85, 0.88], rustic ? 2 : 5);
+    bx(M, -hw + 0.16, 0.93, 1.1, -hw + 0.58, 0.95, 1.8, [0.2, 0.22, 0.25], 12, 1, 'T'); tube(M, -hw + 0.12, 0.95, 1.45, -hw + 0.12, 1.25, 1.45, 0.012, 0.012, 5, [0.85, 0.86, 0.9], true, true); tube(M, -hw + 0.12, 1.25, 1.45, -hw + 0.3, 1.25, 1.45, 0.012, 0.012, 5, [0.85, 0.86, 0.9], true, true);
+    bx(M, -hw + 0.05, 0.93, 2.1, -hw + 0.65, 0.98, 2.9, [0.12, 0.12, 0.14], 0, 0, 'NSEWT');
+    for (i = 0; i < 4; i++) { var bxp = -hw + 0.22 + (i % 2) * 0.28, bzp = 2.28 + ((i / 2) | 0) * 0.4; tube(M, bxp, 0.98, bzp, bxp, 1.0, bzp, 0.08, 0.08, 10, [0.35, 0.35, 0.38], true, true); }
+    bx(M, -hw, 1.55, 0.6, -hw + 0.4, 2.45, 3.3, T.cab, rustic ? 2 : 5, 1, 'SEWTN');
+    for (i = 0; i < 4; i++) { tube(M, -hw + 0.42, 1.7, 0.95 + i * 0.7, -hw + 0.42, 1.95, 0.95 + i * 0.7, 0.012, 0.012, 5, [0.8, 0.8, 0.84], true, true); }
+    bx(M, -hw, 0, 3.4, -hw + 0.78, 1.9, 4.45, [0.85, 0.87, 0.9], 12, 1, 'NSET'); bx(M, -hw + 0.77, 0.0, 3.4, -hw + 0.79, 1.9, 4.45, [0.85, 0.87, 0.9], 12, 1, 'E');
+    tube(M, -hw + 0.83, 1.0, 3.5, -hw + 0.83, 1.5, 3.5, 0.014, 0.014, 5, [0.3, 0.3, 0.34], true, true); colB(-hw, 3.4, -hw + 0.8, 4.45, 1.9, 'prop');
+    counterBox(-4.4, 1.0, -3.4, 3.0, 0.95, T.cab, [0.9, 0.9, 0.92], rustic ? 2 : 5);
+    for (i = 0; i < 2; i++) { vtube(M, -2.9, 0, 1.5 + i, 0.19, 0.19, 0.05, 12, [0.15, 0.15, 0.17]); vtube(M, -2.9, 0.05, 1.5 + i, 0.025, 0.025, 0.58, 6, [0.7, 0.7, 0.74]); vtube(M, -2.9, 0.63, 1.5 + i, 0.18, 0.18, 0.08, 14, T.sofa); colB(-3.1, 1.3 + i, -2.7, 1.7 + i, 0.8, 'prop'); }
+    // wardrobe (west wall, north)
+    bx(M, -hw, 0, -4.7, -hw + 0.65, 2.3, -2.8, [0.5, 0.36, 0.24], 2, 1.2, 'NSET');
+    bx(M, -hw + 0.64, 0, -4.7, -hw + 0.66, 2.3, -2.8, [0.55, 0.4, 0.27], 2, 1.2, 'E');
+    var wm = IB.dec.add(96, 224, function (g, w, h) { paintMirror(g, w, h, '#ffd9b0'); });
+    dec(wm, 'x', 1, -hw + 0.66, -3.3, 1.2, 0.85, 1.9, 0.95);
+    tube(M, -hw + 0.7, 1.0, -3.76, -hw + 0.7, 1.4, -3.76, 0.014, 0.014, 5, [0.9, 0.8, 0.5], true, true); tube(M, -hw + 0.7, 1.0, -3.84, -hw + 0.7, 1.4, -3.84, 0.014, 0.014, 5, [0.9, 0.8, 0.5], true, true);
+    bx(M, -hw + 0.65, 0, -3.81, -hw + 0.67, 2.3, -3.79, [0.2, 0.15, 0.1], 0, 0, 'E');
+    colB(-hw, -4.7, -hw + 0.65, -2.8, 2.3, 'prop');
+    // desk + laptop
+    bx(M, -hw, 0.72, -2.0, -hw + 0.75, 0.78, -0.3, [0.55, 0.4, 0.28], 2, 1, 'NSEWT');
+    bx(M, -hw + 0.02, 0, -2.0, -hw + 0.08, 0.72, -1.94, [0.2, 0.2, 0.22]); bx(M, -hw + 0.67, 0, -2.0, -hw + 0.73, 0.72, -1.94, [0.2, 0.2, 0.22]); bx(M, -hw + 0.02, 0, -0.36, -hw + 0.08, 0.72, -0.3, [0.2, 0.2, 0.22]); bx(M, -hw + 0.67, 0, -0.36, -hw + 0.73, 0.72, -0.3, [0.2, 0.2, 0.22]);
+    bx(M, -hw + 0.25, 0.78, -1.35, -hw + 0.55, 0.8, -0.95, [0.7, 0.72, 0.76], 12); bx(M, -hw + 0.22, 0.8, -1.35, -hw + 0.26, 1.08, -0.95, [0.1, 0.1, 0.12]); bx(E, -hw + 0.265, 0.82, -1.32, -hw + 0.27, 1.06, -0.98, [0.35, 0.7, 1.0], 0, 0, 'E');
+    tube(M, -hw + 0.55, 0.78, -1.9, -hw + 0.55, 1.05, -1.9, 0.02, 0.02, 6, [0.2, 0.2, 0.22], true, false); tube(M, -hw + 0.55, 1.05, -1.9, -hw + 0.5, 1.2, -1.82, 0.13, 0.07, 10, [0.9, 0.8, 0.4], false, true);
+    chair(-hw + 1.4, -1.15, -Math.PI / 2, [0.2, 0.2, 0.24], [0.28, 0.28, 0.34]);
+    colB(-hw, -2.0, -hw + 0.75, -0.3, 1.0, 'prop');
+    // bed (north-east corner) + bedside table
+    var bc = T.bed;
+    bx(M, 4.5, 0, -4.9, 6.7, 0.32, -2.6, [0.45, 0.3, 0.2], 2, 1, 'SWE'); bx(M, 4.55, 0.32, -4.88, 6.65, 0.58, -2.62, [0.97, 0.96, 0.94], 4, 1.5, 'NSEWT');
+    bx(M, 4.5, 0.32, -3.95, 6.7, 0.66, -2.55, bc, 4, 0.6, 'NSEWT'); bx(M, 4.5, 0.62, -3.95, 6.7, 0.7, -3.85, mulc(bc, 1.2), 0, 0, 'NSEWT');
+    bx(M, 4.45, 0, -4.95, 6.75, 1.25, -4.85, [0.42, 0.28, 0.18], 2, 1, 'NSEWT');
+    sphere(M, 5.15, 0.68, -4.4, 0.4, 0.1, 0.24, [0.98, 0.97, 0.96], 10, 5); sphere(M, 6.05, 0.68, -4.4, 0.4, 0.1, 0.24, [0.98, 0.97, 0.96], 10, 5);
+    colB(4.45, -4.95, 6.75, -2.55, 0.7, 'prop');
+    bx(M, 3.7, 0, -4.9, 4.38, 0.55, -4.3, [0.5, 0.35, 0.22], 2, 1, 'NSEWT'); tube(M, 4.04, 0.55, -4.6, 4.04, 0.7, -4.6, 0.04, 0.05, 8, [0.8, 0.7, 0.4], true, true); tube(M, 4.04, 0.7, -4.6, 4.04, 0.95, -4.6, 0.09, 0.15, 12, [1, 0.85, 0.55], false, false); bx(E, 3.94, 0.78, -4.7, 4.14, 0.9, -4.5, [1, 0.85, 0.55], 0, 0, 'NSEWT');
+    colB(3.7, -4.9, 4.38, -4.3, 0.8, 'prop'); addLight(4.04, 1.1, -4.4, 0xffc890, 0.9, 7);
+    // TV wall: console + TV (animated screen added separately)
+    bx(M, -1.3, 0, -4.9, 2.3, 0.5, -4.4, [0.4, 0.3, 0.22], 2, 1, 'SEWT'); bx(M, -1.3, 0.5, -4.9, 2.3, 0.53, -4.4, [0.15, 0.15, 0.17], 0, 0, 'NSEWT');
+    bx(M, -0.45, 0.95, -4.95, 1.45, 1.95, -4.88, [0.06, 0.06, 0.07], 0, 0, 'SEWT'); bx(M, 0.45, 0.53, -4.7, 0.55, 0.95, -4.65, [0.1, 0.1, 0.12]);
+    colB(-1.3, -4.9, 2.3, -4.4, 0.9, 'prop');
+    IB.tvQuad = { x0: -0.4, x1: 1.4, y0: 1.0, y1: 1.9, z: -4.87 };
+    // sofa + coffee table + rug
+    var sc = T.sofa;
+    bx(M, -1.6, 0, -0.2, 2.4, 0.42, 0.7, mulc(sc, 0.8), 13, 1, 'NSEW'); bx(M, -1.5, 0.42, -0.1, 2.3, 0.6, 0.45, sc, 13, 1, 'NSEWT'); bx(M, -1.6, 0.42, 0.45, 2.4, 1.0, 0.75, sc, 13, 1, 'NSEWT');
+    bx(M, -1.65, 0.0, -0.2, -1.4, 0.72, 0.75, mulc(sc, 0.9), 13, 1, 'NSEWT'); bx(M, 2.15, 0.0, -0.2, 2.45, 0.72, 0.75, mulc(sc, 0.9), 13, 1, 'NSEWT');
+    for (i = 0; i < 3; i++) sphere(M, -0.8 + i * 1.3, 0.72, 0.35, 0.28, 0.08 + (i % 2) * 0.03, 0.2, [0.95 - i * 0.2, 0.85, 0.55 + i * 0.15], 8, 4);
+    colB(-1.65, -0.2, 2.45, 0.75, 1.0, 'prop');
+    bx(M, -0.5, 0.36, -2.6, 1.3, 0.42, -1.6, [0.35, 0.25, 0.18], 2, 1, 'NSEWT'); for (i = 0; i < 4; i++) bx(M, -0.45 + (i % 2) * 1.7, 0, -2.55 + ((i / 2) | 0) * 0.9, -0.35 + (i % 2) * 1.7, 0.36, -2.45 + ((i / 2) | 0) * 0.9, [0.2, 0.15, 0.1]);
+    tube(M, 0.2, 0.42, -2.1, 0.2, 0.52, -2.1, 0.07, 0.05, 8, [0.95, 0.95, 0.95], true, true); bx(M, 0.6, 0.42, -2.3, 1.1, 0.45, -1.9, [0.8, 0.3, 0.3], 0, 0, 'NSEWT');
+    colB(-0.5, -2.6, 1.3, -1.6, 0.5, 'prop');
+    rug(0.4, -1.5, 4.2, 2.8, rustic ? '#6a4a30' : (th === 'jason' ? '#3a4a6a' : '#e8c9b0'), rustic ? '#d8b878' : (th === 'jason' ? '#c8b070' : '#4aa6a0'), 0.9);
+    // shelves, plants, curtains, posters
+    gondola(hw - 0.3, 4.15, 1.5, 'z', 2.0, [0.55, 0.45, 0.4], true, 9);
+    plant(hw - 0.7, -1.2, 1.4); plant(-hw + 0.8, hd - 0.7, 1.0);
+    if (!rustic) { drape(M, -5.2, -4.6, 0.3, 2.45, hd - 0.16, 0.05, 2, T.ac); drape(M, -3.0, -2.4, 0.3, 2.45, hd - 0.16, 0.05, 2, T.ac); drape(M, 2.4, 3.0, 0.3, 2.45, hd - 0.16, 0.05, 2, T.ac); drape(M, 4.6, 5.2, 0.3, 2.45, hd - 0.16, 0.05, 2, T.ac); }
+    else { tube(M, -4.9, 2.1, hd - 0.2, -3.0, 2.1, hd - 0.2, 0.012, 0.012, 5, [0.2, 0.15, 0.1], true, true); }
+    var pa = IB.dec.add(128, 160, function (g, w, h) { paintPoster(g, w, h, rustic ? '#6a8a5a' : '#ff8fa3', rustic ? '#3a5a4a' : '#6a5acd', rustic ? '釣魚' : 'NEON', rustic ? '草河' : '霓虹灣'); }); dec(pa, 'z', 1, zB, -3.2, 1.7, 0.8, 1.0, 0.95);
+    var clk = IB.dec.add(96, 96, function (g, w, h) { g.fillStyle = '#f5f2ea'; g.beginPath(); g.arc(48, 48, 44, 0, 6.3); g.fill(); g.strokeStyle = '#3a3a3a'; g.lineWidth = 5; g.stroke(); g.lineWidth = 4; g.beginPath(); g.moveTo(48, 48); g.lineTo(48, 18); g.moveTo(48, 48); g.lineTo(68, 56); g.stroke(); });
+    dec(clk, 'x', -1, hw, -2.5, 2.2, 0.5, 0.5, 1);
+    var ds = IB.dec.add(256, 64, function (g, w, h) { g.fillStyle = 'rgba(20,20,24,0.9)'; g.fillRect(0, 0, w, h); plainText(g, '床鋪：按 Y 休息 • 衣櫃：按 Y 換裝', w / 2, h / 2, 18, '#ffe9a8'); });
+    var mat = IB.dec.add(192, 64, function (g, w, h) { g.fillStyle = '#5a3a28'; g.fillRect(0, 0, w, h); g.strokeStyle = '#e8c890'; g.lineWidth = 3; g.strokeRect(4, 4, w - 8, h - 8); plainText(g, 'HOME 歡迎回家', w / 2, h / 2, 20, '#f6e3c4'); });
+    dec(mat, 'y', 1, 0.004, 0, hd - 0.7, 1.6, 0.55, 1);
+    var ex = IB.dec.add(128, 40, function (g, w, h) { g.fillStyle = '#0a5a2a'; g.fillRect(0, 0, w, h); plainText(g, '出口 EXIT', w / 2, h / 2, 22, '#e8ffe8'); }); dec(ex, 'z', -1, hd, 0, 2.38, 0.7, 0.2, 1);
+    // stilt cabin extras: fishing rods + lanterns
+    if (rustic) {
+      for (i = 0; i < 3; i++) tube(M, hw - 0.1, 0.4, -4.5 + i * 0.3, hw - 0.25, 2.5, -4.5 + i * 0.3, 0.012, 0.006, 5, [0.2, 0.15, 0.1], true, true);
+      tube(M, 0.2, 2.5, -1.0, 0.2, H, -1.0, 0.01, 0.01, 4, [0.1, 0.1, 0.1], false, false); tube(M, 0.2, 2.2, -1.0, 0.2, 2.5, -1.0, 0.1, 0.1, 10, [1, 0.8, 0.4], true, true); sphere(E, 0.2, 2.36, -1.0, 0.07, 0.1, 0.07, [1, 0.8, 0.4], 8, 5);
+      tube(M, -3.0, 2.5, 2.0, -3.0, H, 2.0, 0.01, 0.01, 4, [0.1, 0.1, 0.1], false, false); tube(M, -3.0, 2.2, 2.0, -3.0, 2.5, 2.0, 0.1, 0.1, 10, [1, 0.8, 0.4], true, true); sphere(E, -3.0, 2.36, 2.0, 0.07, 0.1, 0.07, [1, 0.8, 0.4], 8, 5);
+    }
+  }
+
+  // ---------- runtime: build / enter / exit ----------
+  function paintTV(g, w, h, t) {
+    var gr = g.createLinearGradient(0, 0, w, h), hue = (t * 30) % 360;
+    gr.addColorStop(0, 'hsl(' + hue + ',70%,28%)'); gr.addColorStop(1, 'hsl(' + ((hue + 80) % 360) + ',70%,18%)'); g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    g.fillStyle = 'rgba(255,255,255,0.18)'; g.beginPath(); g.arc(w * (0.5 + 0.35 * Math.sin(t * 1.3)), h * (0.45 + 0.2 * Math.cos(t * 0.9)), 18, 0, 6.3); g.fill();
+    g.fillStyle = 'rgba(255,200,60,0.5)'; g.fillRect(((t * 40) % (w + 40)) - 40, h * 0.3, 40, 8);
+    g.fillStyle = '#c1121f'; g.fillRect(0, h * 0.78, w, h * 0.22); g.fillStyle = '#fff'; g.font = 'bold 12px ' + FONT; g.textAlign = 'left'; g.textBaseline = 'middle';
+    g.fillText('霓虹新聞　天氣晴朗，今晚海灘有煙火　　　　　　　　　　', w - ((t * 38) % 420), h * 0.89);
+    g.fillStyle = 'rgba(0,0,0,0.12)'; for (var y = 0; y < h; y += 3) g.fillRect(0, y, w, 1);
+  }
+  function buildInterior(rec) {
+    var m = intMats(), kd = rec.size, st = Game.state;
+    IB.rec = rec; IB.cx = rec.center.x; IB.cz = rec.center.z; IB.W = kd.w; IB.Dp = kd.d; IB.H = kd.h;
+    IB.rg = mkRng(1000 + rec.idx * 31); IB.cols = []; IB.lights = []; IB.tvQuad = null;
+    var tod = st.timeOfDay || 0.5; IB.night = Math.sin((tod - 0.25) * 6.28319) < 0.12;
+    function nb() { var b = new Builder(); b.du = 0.125; b.dv = 0.875; return b; }
+    IB.M = nb(); IB.E = nb(); IB.D = nb(); IB.G = nb(); IB.dec = new Decals();
+    switch (rec.kind) {
+      case 'gun': buildGun(rec); break;
+      case 'clothes': buildClothes(rec); break;
+      case 'cafe': buildCafe(rec); break;
+      case 'safehouse': buildHome(rec); break;
+      default: buildMart(rec);
+    }
+    var root = new THREE.Group(); root.position.set(IB.cx, 0, IB.cz); root.name = 'interior_' + rec.id;
+    var geos = [], texs = [], stats = { verts: 0, calls: 0 };
+    function add(B, mat, order) {
+      if (!B.nv) return null;
+      var g = B.build(), mesh = new THREE.Mesh(g, mat); mesh.renderOrder = order || 0; mesh.matrixAutoUpdate = false; mesh.updateMatrix();
+      root.add(mesh); geos.push(g); stats.verts += B.nv; stats.calls++; return mesh;
+    }
+    add(IB.M, m.main, 0); add(IB.E, m.emi, 1);
+    var dtex = new THREE.CanvasTexture(IB.dec.cv); dtex.anisotropy = 4; texs.push(dtex);
+    add(IB.D, m.decal, 2); add(IB.G, m.glass, 3);
+    var tvMesh = null, tv = null;
+    if (IB.tvQuad) {
+      var q = IB.tvQuad, tc = cvs(192, 108), tg = tc.getContext('2d'), tt = new THREE.CanvasTexture(tc); texs.push(tt); paintTV(tg, 192, 108, 0); tt.needsUpdate = true;
+      var pg = new THREE.PlaneGeometry(q.x1 - q.x0, q.y1 - q.y0); geos.push(pg);
+      tvMesh = new THREE.Mesh(pg, m.tv); tvMesh.position.set((q.x0 + q.x1) / 2, (q.y0 + q.y1) / 2, q.z); tvMesh.renderOrder = 2; root.add(tvMesh); stats.calls++; stats.verts += 4;
+      tv = { g: tg, tex: tt, t: 0, acc: 0 };
+    }
+    INT.root = root; INT.geos = geos; INT.texs = texs; INT.cols = IB.cols; INT.lightDefs = IB.lights; INT.tv = tv; INT.dtex = dtex; INT.stats = stats; INT.ownTex = tv ? tv.tex : null;
+    m.decal.map = dtex; m.decal.needsUpdate = false; if (tv) m.tv.map = tv.tex;
+    rec.stats = stats;
+    return root;
+  }
+  function teardownInterior() {
+    var m = INTM;
+    if (INT.root && INT.root.parent) INT.root.parent.remove(INT.root);
+    var i;
+    for (i = 0; INT.geos && i < INT.geos.length; i++) INT.geos[i].dispose();
+    for (i = 0; INT.texs && i < INT.texs.length; i++) INT.texs[i].dispose();
+    if (m) { m.decal.map = m.dummy; m.tv.map = m.dummy; m.decal.color.setScalar(1); }
+    INT.root = null; INT.geos = null; INT.texs = null; INT.tv = null; INT.cols = []; INT.lightDefs = null;
+  }
+  function hideCity() {
+    var sc = Game.scene, ch = sc.children, pm = Game.player && Game.player.mesh, i, o;
+    INT.hid = [];
+    for (i = 0; i < ch.length; i++) {
+      o = ch[i]; if (o === INT.root || o === pm || o.isLight || o.isCamera) continue;
+      if (o.visible) { o.visible = false; INT.hid.push(o); }
+    }
+    INT.pm = pm;
+  }
+  function showCity() {
+    var i, o; for (i = 0; i < INT.hid.length; i++) { o = INT.hid[i]; o.visible = true; }
+    INT.hid = [];
+  }
+  function ensureLights() {
+    if (INT.pl) return;
+    INT.pl = [];
+    for (var i = 0; i < 3; i++) { var l = new THREE.PointLight(0xffffff, 1, 16, 2); l.visible = false; Game.scene.add(l); INT.pl.push(l); }
+  }
+  var ILOOK = {
+    convenience: [0xf4f0e8, 0x8a8478, 1.15], gas: [0xf4f0e8, 0x8a8478, 1.15], gun: [0xdfe2ea, 0x6a6a72, 1.0],
+    clothes: [0xfff0e6, 0x8a7a70, 1.15], cafe: [0xffe0c0, 0x7a6048, 1.05], safehouse: [0xfff0e0, 0x7a6e64, 1.2]
+  };
+  function applyInteriorLook() {
+    var sc = Game.scene, lk = ILOOK[INT.rec.kind] || ILOOK.convenience;
+    if (sc.background && sc.background.setHex) sc.background.setHex(0x101018);
+    if (sc.fog) { sc.fog.color.setHex(0x101018); sc.fog.near = 60; sc.fog.far = 400; }
+    S.hemi.color.setHex(lk[0]); S.hemi.groundColor.setHex(lk[1]); S.hemi.intensity = lk[2];
+    S.sun.visible = false;
+    var rdr = Game.renderer; if (rdr) rdr.toneMappingExposure = 1.0;
+  }
+  function sunOnly(t) {
+    var a = (t - 0.25) * Math.PI * 2, sx = Math.cos(a), sy = Math.sin(a), sz = 0.35, l = Math.sqrt(sx * sx + sy * sy + sz * sz);
+    world.sunDir.x = sx / l; world.sunDir.y = sy / l; world.sunDir.z = sz / l; world.nightFactor = clamp((0.05 - sy / l) / 0.2, 0, 1);
+  }
+  function queueEmit(name, payload) {
+    var e = { name: name, payload: payload, f: 2, done: false };
+    e.fire = function () { if (e.done) return; e.done = true; if (Game.emit) { try { Game.emit(name, payload); } catch (er) { console.error('[world] emit ' + name, er); } } };
+    INT.q.push(e); setTimeout(e.fire, 120);
+  }
+  function flushEvents() {
+    if (!INT.q.length) return;
+    for (var i = 0; i < INT.q.length; i++) { var e = INT.q[i]; if (--e.f <= 0) e.fire(); }
+    INT.q = INT.q.filter(function (e) { return !e.done; });
+  }
+  function teleportPlayer(x, z, yaw) {
+    var p = Game.state.player, P = Game.player;
+    if (P && P.setCharacterPos && P.current) { try { P.setCharacterPos(P.current, x, z, yaw); } catch (e) {} }
+    p.pos.x = x; p.pos.y = 0; p.pos.z = z; p.yaw = yaw;
+    if (p.vel && p.vel.set) p.vel.set(0, 0, 0); p.speed = 0; p.vy = 0;
+    if (P) { if (typeof P.camYaw === 'number') P.camYaw = yaw; if (P.vel && P.vel.set) P.vel.set(0, 0, 0); }
+  }
+  function enterInterior(id) {
+    var rec = INT.byId[id];
+    if (!rec || typeof THREE === 'undefined' || !Game.scene || !S.hemi) return false;
+    var st = Game.state, p = st && st.player; if (!p || p.vehicle) return false;
+    if (INT.cur) { if (INT.cur === id) return true; exitInterior(true); }
+    try { buildInterior(rec); } catch (e) { console.error('[world] interior build failed', id, e); teardownInterior(); return false; }
+    INT.rec = rec; INT.cur = id;
+    hideCity(); Game.scene.add(INT.root);
+    ensureLights();
+    var defs = INT.lightDefs, i;
+    for (i = 0; i < INT.pl.length; i++) {
+      var l = INT.pl[i], d = defs[i];
+      if (d) { l.position.set(rec.center.x + d.x, d.y, rec.center.z + d.z); l.color.setHex(d.col); l.intensity = d.i; l.distance = d.d; l.userData.base = d.i; l.visible = true; } else l.visible = false;
+    }
+    applyInteriorLook();
+    for (i = 0; i < INT.cols.length; i++) world.colliders.push(INT.cols[i]);
+    st.interior = id;
+    teleportPlayer(rec.spawn.x, rec.spawn.z, rec.spawn.yaw);
+    queueEmit('interiorEnter', { id: id, kind: rec.kind });
+    return true;
+  }
+  function exitInterior(silent) {
+    if (!INT.cur) return false;
+    var rec = INT.rec, id = INT.cur, st = Game.state, i;
+    for (i = world.colliders.length - 1; i >= 0; i--) if (world.colliders[i].interior === id) world.colliders.splice(i, 1);
+    if (INT.pl) for (i = 0; i < INT.pl.length; i++) INT.pl[i].visible = false;
+    teardownInterior(); showCity();
+    INT.cur = null; INT.rec = null; st.interior = null;
+    if (S.sun) S.sun.visible = true;
+    applyTime(st.timeOfDay); applySettings(); updateShadow(); followCamera(); S.lodT = 0; updateLod(9);
+    if (!silent) {
+      var d = rec.doorOutside, fx = Math.sin(d.yaw), fz = Math.cos(d.yaw), x = d.x + fx * 1.0, z = d.z + fz * 1.0;
+      if (collide(x, z, 0.5) || isWater(x, z)) { x = d.x; z = d.z; }
+      teleportPlayer(x, z, d.yaw);
+      queueEmit('interiorExit', { id: id });
+    }
+    return true;
+  }
+  function collideInt(x, z, r) {
+    var cols = INT.cols, best = null, bp = 0, n, c, px, pz, dx, dz, d2, nx, nz, pen;
+    r = r || 0.5;
+    for (n = 0; n < cols.length; n++) {
+      c = cols[n];
+      if (x < c.minX - r || x > c.maxX + r || z < c.minZ - r || z > c.maxZ + r) continue;
+      px = x < c.minX ? c.minX : (x > c.maxX ? c.maxX : x); pz = z < c.minZ ? c.minZ : (z > c.maxZ ? c.maxZ : z);
+      dx = x - px; dz = z - pz; d2 = dx * dx + dz * dz;
+      if (d2 >= r * r) continue;
+      if (d2 > 1e-8) { var d = Math.sqrt(d2); nx = dx / d; nz = dz / d; pen = r - d; }
+      else { var l = x - c.minX, rt = c.maxX - x, t = z - c.minZ, bt = c.maxZ - z, m = Math.min(l, rt, t, bt); nx = 0; nz = 0; if (m === l) { nx = -1; pen = l + r; } else if (m === rt) { nx = 1; pen = rt + r; } else if (m === t) { nz = -1; pen = t + r; } else { nz = 1; pen = bt + r; } }
+      if (pen > bp) { bp = pen; best = { x: x + nx * pen, z: z + nz * pen, nx: nx, nz: nz, pen: pen }; }
+    }
+    return best;
+  }
+  function updateInterior(dt) {
+    INT.t += dt;
+    applyInteriorLook();
+    var pm = Game.player && Game.player.mesh;
+    if (pm && pm !== INT.pm) { INT.pm = pm; var k = INT.hid.indexOf(pm); if (k >= 0) { pm.visible = true; INT.hid.splice(k, 1); } }
+    if (INTM) {
+      var t = INT.t, fl = Math.sin(t * 2.3) > 0.985 ? 0.8 : 1; INTM.decal.color.setScalar(fl * (0.96 + 0.04 * Math.sin(t * 7)));
+    }
+    if (INT.pl && INT.pl[0] && INT.pl[0].visible) { var l0 = INT.pl[0]; l0.intensity = (l0.userData.base || 1) * (0.97 + 0.03 * Math.sin(INT.t * 11)); }
+    var tv = INT.tv;
+    if (tv) { tv.acc += dt; if (tv.acc > 0.12) { tv.acc = 0; tv.t += 0.12; paintTV(tv.g, 192, 108, tv.t); tv.tex.needsUpdate = true; } }
+  }
+  var _isWater0 = world.isWater, _gh0 = world.groundHeight, _collide0 = world.collide;
+  world.interiors = INT.list;
+  world.enterInterior = enterInterior;
+  world.exitInterior = function () { return exitInterior(false); };
+  world.currentInterior = function () { return INT.cur; };
+  world.indoorAt = function (x, z) { return z > 2500; };
+  world.collide = function (x, z, r) { if (z > 2500) return INT.cols.length ? collideInt(x, z, r) : null; return _collide0(x, z, r); };
+  world.isWater = function (x, z) { if (z > 2500) return false; return _isWater0(x, z); };
+  world.groundHeight = function (x, z) { if (z > 2500) return 0; return _gh0(x, z); };
+  world.addColliders = function (list) { var out = []; for (var i = 0; i < (list || []).length; i++) { var c = list[i]; c.interior = c.interior || INT.cur || 'custom'; INT.cols.push(c); world.colliders.push(c); out.push(c); } return out; };
+  world.removeColliders = function (list) {
+    for (var i = 0; i < (list || []).length; i++) { var c = list[i], k = world.colliders.indexOf(c); if (k >= 0) world.colliders.splice(k, 1); k = INT.cols.indexOf(c); if (k >= 0) INT.cols.splice(k, 1); }
+  };
+  world.interiorStats = function () { return INT.stats || null; };
+
+
   var mod = {
     init: function (game) {
       var g = game || Game;
@@ -3285,6 +4270,7 @@
       var rdr = g.renderer || Game.renderer;
       if (rdr) { if (THREE.ACESFilmicToneMapping !== undefined) rdr.toneMapping = THREE.ACESFilmicToneMapping; rdr.toneMappingExposure = 1.15; }
       if (Game.state && !Game.state.weather) Game.state.weather = { rain: 0 };
+      if (Game.state && Game.state.interior === undefined) Game.state.interior = null;
       if (!scene || typeof THREE === 'undefined') return;
       build(scene, g.camera || Game.camera);
       applyTime(Game.state.timeOfDay);
@@ -3304,6 +4290,8 @@
       worldTime += dt; S.time += dt;
       st.timeOfDay = (st.timeOfDay + dt / DAY_LEN) % 1;
       updateWeather(dt);
+      flushEvents();
+      if (INT.cur) { sunOnly(st.timeOfDay); updateInterior(dt); return; }
       applyTime(st.timeOfDay);
       if (!S.sky) return;
       applySettings();

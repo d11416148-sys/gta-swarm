@@ -1555,14 +1555,15 @@
     if (pickups.length >= 14) { var old = pickups.shift(); rmFromScene(old.mesh); old.mesh.visible = true; pickupPool.push(old.mesh); }
     var g = pickupPool.pop() || makePickupMesh();
     g.visible = true;
-    g.position.set(x, 0.6 + groundY(x, z), z);
+    g.position.set(x, 0.6 + (IN.id ? 0 : groundY(x, z)), z);
     addToScene(g);
-    pickups.push({ mesh: g, x: x, z: z, amount: amount || Math.floor(rand(10, 51)), t: Math.random() * 6, life: 60 });
+    pickups.push({ ii: !!IN.id, mesh: g, x: x, z: z, amount: amount || Math.floor(rand(10, 51)), t: Math.random() * 6, life: 60 });
   }
   function updatePickups(dt) {
     var pp = ppos(), p = plr(), r = p.vehicle ? 3.0 : 1.7, i;
     for (i = pickups.length - 1; i >= 0; i--) {
       var k = pickups[i];
+      if (!!IN.id !== !!k.ii) continue;
       k.t += dt; k.life -= dt;
       var dd = dist2(k.x, k.z, pp.x, pp.z), collected = false;
       if (dd < 80 * 80) {
@@ -1603,6 +1604,7 @@
     generic: ['只有索拉拉才有這種事。{zone}從不讓人失望', '這根本編不出來。{zone}現在的狀況', '拍下來要傳給群組 #索拉拉']
   };
   function chaos(kind, x, z) {
+    if (IN.id) return;
     var now = clock;
     if (chaosEv.kind === kind && now - chaosEv.t < 4 && dist2(x, z, chaosEv.x, chaosEv.z) < 40 * 40) { chaosEv.x = x; chaosEv.z = z; chaosEv.t = now; }
     else { chaosEv.id++; chaosEv.kind = kind; chaosEv.x = x; chaosEv.z = z; chaosEv.t = now; }
@@ -1772,6 +1774,7 @@
     p.hp -= dmg;
     if (p.hp <= 0) { killEntity(p, source, false); return; }
     p.hitT = 0.35;
+    if (p.inInterior) { intHit(p, source); return; }
     if (p.role) return; // story-driven peds react via story.js
     var pp = ppos();
     if (p.gang) { provokeGang(p, false); return; }
@@ -1812,7 +1815,7 @@
     o.vx *= Math.max(0, 1 - dt * 5); o.vz *= Math.max(0, 1 - dt * 5);
     if (!o.amphib) collide(o.pos, o.radius);
     if (o.isAnimal) return;
-    var wet = isWater(o.pos.x, o.pos.z), fl = o.fall, sg = o.faceDown ? 1 : -1;
+    var wet = !o.inInterior && isWater(o.pos.x, o.pos.z), fl = o.fall, sg = o.faceDown ? 1 : -1;
     o.mesh.rotation.x = sg * fl * Math.PI / 2;
     o.mesh.rotation.z = o.rollZ * fl;
     var by = (o.pos.y || 0) + fl * 0.16;
@@ -1838,7 +1841,7 @@
       var ox = o.pos.x, oz = o.pos.z;
       o.pos.x += dx * speed * dt; o.pos.z += dz * speed * dt;
       var hit = collide(o.pos, o.radius);
-      if (!o.amphib && isWater(o.pos.x, o.pos.z)) { o.pos.x = ox; o.pos.z = oz; hit = true; }
+      if (!o.amphib && !o.inInterior && isWater(o.pos.x, o.pos.z)) { o.pos.x = ox; o.pos.z = oz; hit = true; }
       o.curSpeed = speed;
       return hit;
     }
@@ -3378,6 +3381,7 @@
 
   // ---------- events ----------
   function onShoot(d) {
+    if (IN.id) { intShoot(d); return; }
     if (d && (d.source === 'cop' || d.fromAI)) return;
     if (d && d.weapon && SILENT_W[d.weapon]) return;
     shootHelis(d);
@@ -3404,7 +3408,7 @@
   }
   function onExplosion(d) {
     var pos = d && d.pos;
-    if (!pos) return;
+    if (!pos || IN.id) return;
     var i, o;
     birdScare.x = pos.x; birdScare.z = pos.z; birdScare.t = clock;
     for (i = 0; i < S.peds.length; i++) {
@@ -3419,7 +3423,7 @@
   }
   function onHonk(d) {
     var pos = d && d.pos;
-    if (!pos) return;
+    if (!pos || IN.id) return;
     for (var i = 0; i < S.peds.length; i++) {
       var o = S.peds[i];
       if (o.alive && !o.isAnimal && !o.role && o.state === 'walk' && o.mode !== 'sit' && dist2(o.pos.x, o.pos.z, pos.x, pos.z) < 8 * 8 && Math.random() < 0.35)
@@ -3429,7 +3433,7 @@
   var lastCrashChaos = -99;
   function onCrash(d) {
     var v = d && d.vehicle;
-    if (!v || !v.pos || v.driver !== 'player' || (d.speed || 0) < 12) return;
+    if (IN.id || !v || !v.pos || v.driver !== 'player' || (d.speed || 0) < 12) return;
     if (clock - lastCrashChaos < 6) return;
     lastCrashChaos = clock;
     chaos(isBoatVeh(v) ? 'boatcrash' : 'crash', v.pos.x, v.pos.z);
@@ -3551,6 +3555,11 @@
 
   function actionsFor(p) {
     var A = [];
+    if (p.inInterior && p.role === 'clerk') {
+      var AC = [{ id: 'greet', label: '打招呼' }, { id: 'chat', label: '聊天' }, { id: 'shop', label: '購物' }, { id: 'tip', label: '給小費', cost: 10 }];
+      if (!p.robbed) AC.push({ id: 'rob', label: '搶劫' });
+      return AC;
+    }
     if (p.isCop) return [{ id: 'greet', label: '打招呼' }, { id: 'chat', label: '聊天' }, { id: 'askway', label: '問路' }, { id: 'photo', label: '拍照合影' }, { id: 'taunt', label: '挑釁' }];
     if (p.mode === 'vendor' || p.role === 'clerk') {
       return [{ id: 'greet', label: '打招呼' }, { id: 'shop', label: '買東西' }, { id: 'chat', label: '聊天' }, { id: 'askway', label: '問路' }, { id: 'tip', label: '給小費', cost: 10 }, { id: 'rob', label: '搶劫' }];
@@ -3558,24 +3567,27 @@
     if (p.gang) return [{ id: 'greet', label: '打招呼' }, { id: 'chat', label: '聊天' }, { id: 'drink', label: '請喝飲料', cost: 20 }, { id: 'taunt', label: '挑釁' }, { id: 'threaten', label: '恐嚇' }, { id: 'steal', label: '偷竊' }];
     A.push({ id: 'greet', label: '打招呼' }, { id: 'chat', label: '聊天' }, { id: 'praise', label: '稱讚' }, { id: 'highfive', label: '擊掌' }, { id: 'drink', label: '請喝飲料', cost: 20 }, { id: 'askway', label: '問路' }, { id: 'photo', label: '拍照合影' });
     A.push({ id: 'tip', label: '給小費', cost: 10 }, { id: 'beg', label: '乞討' });
-    if (p.comp) A.push({ id: 'dismiss', label: '結束同行' }); else A.push({ id: 'follow', label: '邀請同行' });
+    if (p.inInterior) { /* 室內顧客不能同行 */ } else if (p.comp) A.push({ id: 'dismiss', label: '結束同行' }); else A.push({ id: 'follow', label: '邀請同行' });
     A.push({ id: 'taunt', label: '挑釁' }, { id: 'steal', label: '偷竊' }, { id: 'threaten', label: '恐嚇' });
     return A;
   }
   function interactable(p, maxD) {
     if (!p || p.isAnimal || !p.alive || !p.pos) return false;
     if (p.role && p.role !== 'clerk') return false;
+    if (p.inInterior && p.interiorId !== IN.id) return false;
     if (p.state === 'flee' || p.state === 'fight' || p.state === 'hostile' || p.state === 'dead' || p.state === 'cower') return false;
     if (p.swimming) return false;
     return true;
   }
   function nearestInteractable(maxDist) {
     var md = maxDist || 3.4, pp = ppos(), pl = plr(), best = null, bs = 1e9, i, o, d2;
+    if (IN.id && md < 4.4) md = 4.4;
     if (pl.alive === false) return null;
     var fx = Math.sin(pl.yaw || 0), fz = Math.cos(pl.yaw || 0);
     var lists = [S.peds, (pl.wanted || 0) <= 0 ? S.cops : []];
     for (var li = 0; li < lists.length; li++) for (i = 0; i < lists[li].length; i++) {
       o = lists[li][i];
+      if (!!o.inInterior !== !!IN.id) continue;
       if (!interactable(o)) continue;
       if (o.isCop && o.state !== 'walk') continue;
       d2 = dist2(o.pos.x, o.pos.z, pp.x, pp.z);
@@ -3588,7 +3600,7 @@
     return {
       id: best.id, kind: best.isCop ? 'cop' : ((best.mode === 'vendor' || best.role === 'clerk') ? 'shopkeeper' : 'ped'),
       name: best.name || '路人', job: best.job || '路人', mood: Math.round(best.mood || 50), moodText: moodText(best), personality: best.pers || '', like: best.like || 0,
-      companion: !!best.comp, actions: actionsFor(best), pos: best.pos
+      companion: !!best.comp, actions: actionsFor(best), pos: best.pos, interior: best.interiorId || null
     };
   }
 
@@ -3674,11 +3686,11 @@
     switch (actionId) {
       case 'greet': {
         mood(2); p.like += 0.5; startReact(p, rude && p.mood < 40 ? 'shrug' : 'wave', 2.2); p.chatT = 2.2;
-        msg = lineFrom(p, pick(GREET_LINES[pers] || GREET_LINES['親切'])); if (Math.random() < 0.35) repChange(0.5, 'greet'); break;
+        msg = lineFrom(p, p.greetPool ? pick(p.greetPool) : pick(GREET_LINES[pers] || GREET_LINES['親切'])); if (Math.random() < 0.35) repChange(0.5, 'greet'); break;
       }
       case 'chat': {
         if (p.mood < 18 || (rude && p.mood < 30 && Math.random() < 0.6)) { ok = false; startReact(p, 'angry', 2); msg = lineFrom(p, pick(REFUSE_LINES)); mood(-2); break; }
-        var pool = CHAT_ANY.concat(CHAT_BY[pers] || [], CHAT_BY[pers] || [], CHAT_ZONE[p.zone] || []);
+        var pool = p.chatPool ? p.chatPool.concat(p.chatPool, CHAT_BY[pers] || []) : CHAT_ANY.concat(CHAT_BY[pers] || [], CHAT_BY[pers] || [], CHAT_ZONE[p.zone] || []);
         if (p.pers === '愛聊天') p.chatT = 7; else p.chatT = 4.5;
         startReact(p, 'talk', p.chatT); mood(3); p.like += 0.5;
         msg = lineFrom(p, pick(pool)); if (Math.random() < 0.3) repChange(0.5, 'chat'); break;
@@ -3776,11 +3788,16 @@
       case 'shop': {
         var st = p.role === 'clerk' ? shopTypeFor(p) : 'snack';
         startReact(p, 'wave', 1.6); msg = lineFrom(p, pick(['歡迎光臨！想買點什麼？', '來看看吧，今天有特價！']));
-        emit('shopOpen', { type: st, id: p.id, shopId: p.shop || null, name: p.name, cart: p.cart ? 'cart' : null });
+        var pay = { type: st, id: p.id, shopId: p.shop || null, name: p.name, cart: p.cart ? 'cart' : null };
+        if (p.inInterior) { pay.interior = p.interiorId; pay.kind = IN.kind; pay.shopId = p.interiorId; pay.shop = interiorShopObj(st); }
+        emit('shopOpen', pay);
         break;
       }
       case 'rob': {
-        if (p.role === 'clerk') { ok = false; msg = '舉槍瞄準店員就能搶劫（按住瞄準）。'; break; }
+        if (p.role === 'clerk') {
+          if (p.inInterior) { var rr = robClerk(p); ok = rr.ok; msg = rr.msg; if (rr.money) money = rr.money; break; }
+          ok = false; msg = '舉槍瞄準店員就能搶劫（按住瞄準）。'; break;
+        }
         if (!playerArmed()) { ok = false; msg = lineFrom(p, '你……你不是來搶劫的吧？（需要拿武器）'); startReact(p, 'scared', 1.5); break; }
         var cash = Math.floor(rand(40, 130)); gain(cash); money = cash; repChange(-8, 'rob'); crime(2);
         p.handsUp = true; startReact(p, 'scared', 2.5); setTimeout(function () { p.handsUp = false; if (p.alive) scare(p, pp.x, pp.z, 6, true); }, 1800);
@@ -3803,6 +3820,318 @@
     }
   }
 
+  // ===================== v8.1 室內場景：暫停室外、店員與顧客 =====================
+  var IN = { id: null, kind: null, rec: null, npcs: [], hidden: [], holdT: 0, robbed: false, sawState: false };
+  var SHOP_TYPE = { convenience: 'convenience', gun: 'gun', clothes: 'clothes', cafe: 'snack', gas: 'gas', safehouse: 'convenience' };
+  var CLERK_JOB = { convenience: '超商店員', gun: '槍械行老闆', clothes: '服飾店店員', cafe: '咖啡師', gas: '加油站店員', safehouse: '管理員' };
+  var CLERK_GREET = {
+    convenience: ['歡迎光臨！', '需要什麼請說一聲，今天關東煮特價。', '歡迎光臨，要不要來杯熱咖啡？'],
+    gun: ['歡迎，先說好，這裡只准看不准亂摸。', '想找什麼家伙？儘管問。', '證件帶了嗎？開玩笑的，歡迎光臨。'],
+    clothes: ['歡迎光臨！新款剛到貨喔。', '想找什麼風格？我可以幫你搭。', '試穿請到試衣間，鏡子在那邊。'],
+    cafe: ['歡迎光臨，要喝點什麼？', '今天的特調很不錯喔。', '早安，還是要來杯拿鐵嗎？'],
+    gas: ['歡迎光臨，加油請先付款。', '需要什麼嗎？零食飲料都在架上。', '路上小心，油價又漲了。'],
+    safehouse: ['你好。']
+  };
+  var CLERK_CHAT = {
+    convenience: ['半夜最怕遇到醉鬼，還好你看起來正常。', '我們這間的御飯糰賣得最好。', '聽說隔壁街的店前陣子被搶了，我都不敢睡。'],
+    gun: ['這行最重要的是安全，別在店裡玩槍。', '最近霰彈槍賣得特別好，不知道大家在怕什麼。', '想打靶的話，後面有靶紙。'],
+    clothes: ['今年流行的是寬鬆剪裁，配上這件外套超搭。', '你的身形穿什麼都好看啦。', '試穿不用錢，滿意再買就好。'],
+    cafe: ['手沖咖啡要慢慢等，好東西值得等。', '我們的豆子是自己烘的。', '下午客人最多，現在剛好比較閒。'],
+    gas: ['這站半夜常有人飆車經過。', '加油站的熱狗放太久了，我不建議你買。', '最近油價漲得誇張，客人都在抱怨。'],
+    safehouse: ['有什麼需要儘管說。']
+  };
+
+  function findInterior(id) {
+    var w = Game.world, L = w && w.interiors, i;
+    if (!L || !L.length) return null;
+    for (i = 0; i < L.length; i++) if (L[i] && L[i].id === id) return L[i];
+    return null;
+  }
+  function okPt(o) { return !!o && typeof o.x === 'number' && typeof o.z === 'number' && o.x === o.x && o.z === o.z; }
+  function interiorShopObj(st) {
+    var w = Game.world, L = w && w.shops, i, rec = IN.rec;
+    if (L) for (i = 0; i < L.length; i++) if (L[i] && L[i].id === IN.id) return L[i];
+    return { id: IN.id, type: st, name: (rec && (rec.nameZh || rec.name)) || '商店', nameZh: (rec && (rec.nameZh || rec.name)) || '商店' };
+  }
+
+  // --- pause / resume the outdoors ---
+  function hideObj(o) { if (o && o.visible === true) { IN.hidden.push(o); o.visible = false; } }
+  function holdVehicles() {
+    var i, v, lists = [traffic, copCars, boats];
+    for (var li = 0; li < lists.length; li++) for (i = 0; i < lists[li].length; i++) {
+      v = lists[li][i] && lists[li][i].v;
+      if (v && v.driver !== 'player' && v.control) { v.control.throttle = 0; v.control.brake = 1; if (typeof v.control.steer === 'number') v.control.steer = 0; }
+    }
+  }
+  function pauseOutside() {
+    var i, o, k;
+    IN.hidden.length = 0;
+    for (i = 0; i < S.peds.length; i++) { o = S.peds[i]; if (o && !o.inInterior) { hideObj(o.mesh); hideObj(o.cart); } }
+    for (i = 0; i < S.cops.length; i++) { o = S.cops[i]; if (o) hideObj(o.mesh); }
+    for (i = 0; i < S.helis.length; i++) { o = S.helis[i]; if (o) hideObj(o.mesh); }
+    for (i = 0; i < pickups.length; i++) if (!pickups[i].ii) hideObj(pickups[i].mesh);
+    for (i = 0; i < S.vehicles.length; i++) { o = S.vehicles[i]; if (o) hideObj(o.mesh); }
+    if (birdIM) { for (k in birdIM) hideObj(birdIM[k]); }
+    holdVehicles();
+  }
+  function restoreOutside() {
+    var i, o, pp = ppos(), pl = plr();
+    for (i = 0; i < IN.hidden.length; i++) IN.hidden[i].visible = true;
+    IN.hidden.length = 0;
+    for (i = S.peds.length - 1; i >= 0; i--) {
+      o = S.peds[i];
+      if (!o || o.inInterior || !o.pos) continue;
+      if (!isFinite(o.pos.x) || !isFinite(o.pos.z)) { if (o._aiPed) removePed(o); continue; }
+      if (o.isAnimal || !o._aiPed) continue;
+      var dd = dist2(o.pos.x, o.pos.z, pp.x, pp.z);
+      if (dd < 1.4 * 1.4) { var a = Math.atan2(o.pos.x - pp.x, o.pos.z - pp.z) || Math.random() * 6.28; o.pos.x = pp.x + Math.sin(a) * 2.2; o.pos.z = pp.z + Math.cos(a) * 2.2; }
+      collide(o.pos, o.radius || 0.4);
+      if (o.mesh) o.mesh.position.set(o.pos.x, o.mesh.position.y, o.pos.z);
+    }
+    for (i = S.cops.length - 1; i >= 0; i--) {
+      o = S.cops[i];
+      if (!o || !o.pos || !isFinite(o.pos.x) || !isFinite(o.pos.z)) { if (o) removeCop(o); continue; }
+      if (dist2(o.pos.x, o.pos.z, pp.x, pp.z) < 1.4 * 1.4) { o.pos.x = pp.x + 2.2; o.pos.z = pp.z; }
+      collide(o.pos, o.radius || 0.4);
+    }
+    for (i = pickups.length - 1; i >= 0; i--) {
+      if (pickups[i].ii) { var pk = pickups[i]; rmFromScene(pk.mesh); pk.mesh.visible = true; if (pickupPool.length < 20) pickupPool.push(pk.mesh); pickups.splice(i, 1); }
+    }
+    if ((pl.wanted || 0) > 0) { spotted(); lostT = 0; hideT = 0; seenT = 0; }
+    bustT = 0;
+  }
+
+  // --- interior NPCs ---
+  function blockedI(x, z, r) { return blocked(x, z, r); }
+  function mkLookFor(kind, id) {
+    var wantF = (kind === 'clothes' || kind === 'cafe') ? 0.62 : (kind === 'gun' ? 0.12 : 0.42), L, tries = 0, fem;
+    fem = Math.random() < wantF;
+    do { L = genLook('city', 'casual'); tries++; } while ((L.sex === 'f') !== fem && tries < 10);
+    fem = L.sex === 'f';
+    L.kid = false; L.elder = kind === 'gun' ? Math.random() < 0.3 : false;
+    if (L.elder) L.hairCol = pick([0xbbbbbb, 0xdddddd, 0x999999]);
+    L.hairStyle = fem ? pick(['long', 'wavy', 'pony', 'bun', 'bob', 'short', 'curly']) : pick(['short', 'sidepart', 'buzz', 'curly', 'spiky', 'short']);
+    L.prop = null; L.sleeves = 'short'; L.bottom = 'pants'; L.botTex = null; L.watch = Math.random() < 0.3 ? 0xc0c0c0 : null; L.hat = null; L.glasses = null; L.camera = false; L.backpack = null; L.sidebag = null;
+    switch (kind) {
+      case 'gun':
+        L.build = pick(['muscle', 'heavy', 'avg']); L.bw = L.build === 'heavy' ? 1.12 : (L.build === 'muscle' ? 1.08 : 1);
+        L.top = 'shirt'; L.topCol = pick([0x2b2f2a, 0x4a5240, 0x3a3a3a, 0x5a4a32]); L.topCol2 = L.topCol; L.sleeves = Math.random() < 0.5 ? 'long' : 'short';
+        L.botCol = pick([0x2a2a2a, 0x3b3f35]); L.shoeCol = 0x3a2a18; L.boots = true; L.belt = 0x111111;
+        if (Math.random() < 0.6) { L.hat = 'trucker'; L.hatCol = pick([0x2e7d32, 0x222222, 0xb01818]); }
+        if (!fem && Math.random() < 0.6) L.beard = pick(['full', 'goatee', 'stubble']);
+        if (Math.random() < 0.3) L.glasses = 'sun';
+        break;
+      case 'clothes':
+        L.top = pick(['stripe', 'shirt', 'tee']); L.topCol = pick([0xf4f4f4, 0x1d3557, 0xe07a9a, 0x2a9d8f, 0xffb703]); L.topCol2 = 0x1d3557;
+        L.botCol = pick([0x111111, 0x23395d, 0xf0f0f0, 0x8a5a2b]); L.shoeCol = pick([0xf0f0f0, 0x111111, 0xc0392b]);
+        if (fem && Math.random() < 0.4) { L.bottom = 'skirt'; L.shoeType = 'heel'; }
+        if (Math.random() < 0.35) L.glasses = 'reg'; if (fem) L.earring = pick([0xd9b84a, 0xe0e0e0, 0xff6f91]);
+        if (Math.random() < 0.15) L.hairCol = pick([0xff6fa5, 0x6fa8ff, 0xb06fff]);
+        break;
+      case 'cafe':
+        L.top = pick(['shirt', 'tee', 'polo']); L.topCol = pick([0xf4f1de, 0x8a5a2b, 0x2a2a2a, 0xd9c7a0]); L.topCol2 = 0x4a2f1a;
+        L.botCol = pick([0x2a2a2a, 0x3b2f24]); L.belt = 0x4a2f1a;
+        if (Math.random() < 0.3) { L.hat = pick(['beanie', 'band']); L.hatCol = pick([0x4a2f1a, 0x2a2a2a, 0xd9c7a0]); }
+        if (fem) L.hairStyle = pick(['bun', 'pony', 'bob']);
+        break;
+      case 'gas':
+        L.top = 'hivis'; L.topCol = pick([0x2c3e50, 0x5a6b7a, 0x3b5b8a]); L.vestCol = pick([0xff7b00, 0xffd000, 0xd4ff00]);
+        L.botCol = 0x2c3e50; L.boots = true; L.hat = Math.random() < 0.6 ? 'cap' : null; L.hatCol = pick([0xb01818, 0x1d3557, 0xffd000]);
+        break;
+      default: // convenience
+        L.top = 'polo'; L.topCol = pick([0x2a9d8f, 0xd62828, 0x1d6fa5, 0x6a994e, 0xe07a1f]); L.topCol2 = 0xffffff;
+        L.botCol = pick([0x1f2430, 0x2c3e50]); L.shoeCol = pick([0x111111, 0xf0f0f0]);
+        if (Math.random() < 0.4) { L.hat = 'cap'; L.hatCol = L.topCol; }
+        if (Math.random() < 0.2) L.glasses = 'reg';
+    }
+    L.seed = (Math.random() * 4294967295) >>> 0;
+    return L;
+  }
+  function newIntNpc(look, x, z, yaw, id) {
+    var hm = makeHuman(look, 0), p;
+    p = {
+      id: ++pedIdCounter, look: look, mesh: hm.mesh, rig: hm.rig, pos: new THREE.Vector3(x, 0, z), yaw: yaw, hp: 40, radius: 0.38,
+      alive: true, state: 'walk', mode: 'normal', baseMode: 'normal', isCop: false, isPed: true, _aiPed: true,
+      inInterior: true, interiorId: id, persist: true, brave: false, gang: false, zone: 'city', beach: false, kind: 'customer'
+    };
+    p.takeHit = function (dmg, source) { pedHit(p, dmg, source); };
+    p.speed = 1.2; p.tx = x; p.tz = z; p.idle = 0; p.fleeT = 0; p.thx = 0; p.thz = 0; p.panic = false; p.ph = Math.random() * 6; p.scan = 0; p.vx = 0; p.vz = 0;
+    p.deadT = 0; p.fall = 0; p.curSpeed = 0; p.talkT = Math.random() * 6; p.cx = 0; p.cz = 0; p.acc = 0; p.filmT = 0; p.filmPost = 0; p.filmEv = -1; p.filmEvSeen = -1;
+    p.partner = null; p.isFollower = false; p.seat = null; p.seatY = 0; p.sitT = 0; p.fightT = 0; p.punchT = 0; p.atkCool = 0; p.hostileT = 0; p.cool = 1; p.waving = 0; p.waveT = 2;
+    p.lookX = x; p.lookZ = z; p.cart = null; p.handsUp = false; p.aiming = false; p.strafe = 1; p.homeX = x; p.homeZ = z; p.swimmer = false; p.amphib = false; p.swimming = false;
+    p.comFight = false; p.pt = 0; p.fidT = undefined; p.cs = null;
+    initSocial(p);
+    var m = p.mesh; m.rotation.y = yaw; m.position.set(x, 0, z); m.visible = true; m.castShadow = false;
+    p.rig.root.position.y = 0; p.rig.root.rotation.x = 0;
+    addToScene(m);
+    S.peds.push(p); IN.npcs.push(p);
+    return p;
+  }
+  function intPoint(rec, avoid) {
+    var base = okPt(rec.spawn) ? rec.spawn : (okPt(rec.exit) ? rec.exit : null), c = okPt(rec.counter) ? rec.counter : (okPt(rec.wardrobe) ? rec.wardrobe : null), i;
+    if (!base) return null;
+    if (!c) c = { x: base.x, z: base.z + 4 };
+    var ux = c.x - base.x, uz = c.z - base.z, ul = Math.sqrt(ux * ux + uz * uz) || 1; ux /= ul; uz /= ul;
+    for (i = 0; i < 30; i++) {
+      var t = Math.random() * 1.1, x = base.x + (c.x - base.x) * t + rand(-3.2, 3.2), z = base.z + (c.z - base.z) * t + rand(-3.2, 3.2);
+      if (blockedI(x, z, 0.5)) continue;
+      if (okPt(rec.counter) && ((x - rec.counter.x) * ux + (z - rec.counter.z) * uz) > 0.2) continue; // 不進櫃檯後方
+      if (!lineClear(base.x, base.z, x, z)) continue;
+      if (avoid && dist2(x, z, avoid.x, avoid.z) < 1.3 * 1.3) continue;
+      return { x: x, z: z };
+    }
+    return null;
+  }
+  function clearInteriorNpcs() {
+    for (var i = IN.npcs.length - 1; i >= 0; i--) {
+      var p = IN.npcs[i];
+      rmFromScene(p.mesh);
+      var si = S.peds.indexOf(p); if (si >= 0) S.peds.splice(si, 1);
+      disposeHumanMesh(p.mesh);
+      p.mesh = null; p.rig = null;
+    }
+    IN.npcs.length = 0;
+  }
+  function spawnInteriorNpcs(id, interior) {
+    try {
+      interior = interior || findInterior(id);
+      clearInteriorNpcs();
+      if (!interior || !id) return [];
+      var kind = interior.kind || IN.kind || 'convenience', c = interior.counter, i, p, sp, clerk = null;
+      sp = okPt(interior.spawn) ? interior.spawn : (okPt(interior.exit) ? interior.exit : null);
+      if (kind !== 'safehouse' && okPt(c) && sp) {
+        var ux = c.x - sp.x, uz = c.z - sp.z, ul = Math.sqrt(ux * ux + uz * uz) || 1, offs = [0.9, 1.2, 1.5, 1.9, 2.4], cx = c.x + ux / ul * 1.2, cz = c.z + uz / ul * 1.2;
+        ux /= ul; uz /= ul;
+        for (i = 0; i < offs.length; i++) { var qx = c.x + ux * offs[i], qz = c.z + uz * offs[i]; if (!blockedI(qx, qz, 0.32)) { cx = qx; cz = qz; break; } }
+        clerk = newIntNpc(mkLookFor(kind, id), cx, cz, Math.atan2(-ux, -uz), id);
+        clerk.role = 'clerk'; clerk.kind = 'shopkeeper'; clerk.shop = SHOP_TYPE[kind] || 'convenience'; clerk.job = CLERK_JOB[kind] || '店員';
+        clerk.homeYaw = clerk.yaw; clerk.homeX = cx; clerk.homeZ = cz; clerk.robbed = false;
+        clerk.greetPool = CLERK_GREET[kind] || CLERK_GREET.convenience; clerk.chatPool = CLERK_CHAT[kind] || CLERK_CHAT.convenience;
+        clerk.pers = pick(['親切', '開朗', '愛聊天', '冷漠', '愛搞笑']); clerk.mood = rand(50, 80);
+      }
+      var nc = (kind === 'cafe' || kind === 'clothes') ? Math.floor(Math.random() * 3) : 0;
+      for (i = 0; i < nc; i++) {
+        var q = intPoint(interior, null);
+        if (!q) break;
+        p = newIntNpc(genLook('city', pick(['casual', 'casual', 'tourist', 'business'])), q.x, q.z, Math.random() * 6.283, id);
+        p.cs = { mode: 'browse', t: rand(1, 4), face: p.yaw, stuck: 0, lx: q.x, lz: q.z };
+      }
+      return IN.npcs.slice();
+    } catch (e) { return []; }
+  }
+
+  function intHit(p, source) {
+    if (!p.alive) return;
+    p.state = 'cower'; p.cowerT = rand(4, 6); p.handsUp = p.role === 'clerk'; p.panic = false;
+    if (source === 'player') { repChange(-4, 'hit'); if (crimeCool <= 0) { crimeCool = 2.5; crime(1); } }
+  }
+  function intShoot(d) {
+    if (d && (d.source === 'cop' || d.fromAI)) return;
+    if (d && d.weapon && SILENT_W[d.weapon]) return;
+    for (var i = 0; i < IN.npcs.length; i++) {
+      var p = IN.npcs[i];
+      if (p.alive && p.state === 'walk') { p.state = 'cower'; p.cowerT = rand(4, 7); p.handsUp = p.role === 'clerk'; }
+    }
+    if (crimeCool <= 0) { crimeCool = 2.5; crime(1); }
+  }
+  function ensureWanted(l) {
+    if ((plr().wanted || 0) >= l) return;
+    heat = Math.max(heat, heatFromLevel(l)); applyWanted(l);
+  }
+  var ROB_CASH = { convenience: [120, 320], gas: [100, 260], cafe: [80, 200], clothes: [150, 420], gun: [250, 600] };
+  function robClerk(p) {
+    var r = { ok: false, msg: '', money: 0 }, kind = IN.kind || 'convenience', i, q;
+    if (p.robbed) { r.msg = lineFrom(p, '收銀機已經空了，你還要怎樣……'); return r; }
+    if (!playerArmed()) { startReact(p, 'angry', 1.8); r.msg = lineFrom(p, '你空手來搶劫？別鬧了，我要報警了！'); repChange(-1, 'rob'); return r; }
+    p.state = 'cower'; p.cowerT = 9; p.handsUp = true;
+    for (i = 0; i < IN.npcs.length; i++) { q = IN.npcs[i]; if (q !== p && q.alive) { q.state = 'cower'; q.cowerT = rand(6, 9); q.handsUp = false; } }
+    repChange(-8, 'rob'); crime(2); ensureWanted(2);
+    if (Math.random() < (kind === 'gun' ? 0.55 : 0.9)) {
+      var rg = ROB_CASH[kind] || ROB_CASH.convenience, cash = Math.floor(rand(rg[0], rg[1]));
+      gain(cash); p.robbed = true; IN.robbed = true; r.ok = true; r.money = cash;
+      r.msg = lineFrom(p, '別開槍！錢都給你！') + '（+$' + cash + '，兩星通緝，離開店面後警察會出現）';
+      emit('shopRobbed', { interior: IN.id, kind: kind, amount: cash, ok: true });
+    } else {
+      r.msg = lineFrom(p, '你完蛋了！我已經按下警鈴了！') + '（搶劫失敗，兩星通緝）';
+      emit('shopRobbed', { interior: IN.id, kind: kind, amount: 0, ok: false });
+    }
+    feed('商店搶案！警方會在你離開後趕到');
+    return r;
+  }
+
+  function updateIntNpc(p, dt) {
+    if (!p.mesh) return;
+    if (!p.alive) { updateDead(p, dt); return; }
+    var pp = ppos(), clerk = p.role === 'clerk';
+    if (p.state !== 'walk' && p.state !== 'cower') { p.state = 'cower'; p.cowerT = Math.max(p.fleeT || 0, 3.5); p.handsUp = clerk; p.panic = false; }
+    if (p.punchT > 0) p.punchT -= dt;
+    if (Game.player && Game.player.aiming && playerArmed() && !plr().vehicle && dist2(p.pos.x, p.pos.z, pp.x, pp.z) < 8 * 8) {
+      var fx = Math.sin(plr().yaw || 0), fz = Math.cos(plr().yaw || 0), dd = Math.sqrt(dist2(p.pos.x, p.pos.z, pp.x, pp.z)) || 1;
+      if (((p.pos.x - pp.x) * fx + (p.pos.z - pp.z) * fz) / dd > 0.82) { if (p.state !== 'cower') { p.state = 'cower'; p.handsUp = clerk; } p.cowerT = Math.max(p.cowerT || 0, 1.2); }
+    }
+    if (p.state === 'cower') {
+      p.curSpeed = 0; p.cowerT -= dt; facePlayerSoft(p, dt);
+      if (p.cowerT <= 0) { p.state = 'walk'; p.handsUp = false; p.fleeT = 0; p.panic = false; }
+    } else if (clerk) {
+      p.curSpeed = 0;
+      var dp = dist2(p.pos.x, p.pos.z, pp.x, pp.z);
+      if (dp < 7 * 7) facePlayerSoft(p, dt); else p.yaw += wrap(p.homeYaw - p.yaw) * Math.min(1, dt * 3);
+      p.pos.x += (p.homeX - p.pos.x) * Math.min(1, dt * 2); p.pos.z += (p.homeZ - p.pos.z) * Math.min(1, dt * 2);
+    } else if (p.cs) {
+      var cs = p.cs;
+      if (p.chatT > 0) { p.curSpeed = 0; p.chatT -= dt; facePlayerSoft(p, dt); }
+      else if (cs.mode === 'browse') {
+        p.curSpeed = 0; cs.t -= dt; p.yaw += wrap(cs.face - p.yaw) * Math.min(1, dt * 4);
+        if (cs.t <= 0) {
+          var q = intPoint(IN.rec || {}, { x: pp.x, z: pp.z });
+          if (q) { cs.mode = 'walk'; p.tx = q.x; p.tz = q.z; cs.stuck = 0; cs.lx = p.pos.x; cs.lz = p.pos.z; cs.chk = 0; } else cs.t = rand(2, 4);
+        }
+      } else {
+        var dx = p.tx - p.pos.x, dz = p.tz - p.pos.z, d = Math.sqrt(dx * dx + dz * dz);
+        cs.chk = (cs.chk || 0) + dt;
+        if (cs.chk > 1.5) { cs.chk = 0; if (dist2(p.pos.x, p.pos.z, cs.lx, cs.lz) < 0.2 * 0.2) cs.stuck++; else cs.stuck = 0; cs.lx = p.pos.x; cs.lz = p.pos.z; }
+        if (d < 0.4 || cs.stuck >= 2) {
+          p.curSpeed = 0; cs.mode = 'browse'; cs.t = rand(3, 8); cs.face = p.yaw;
+          var a0 = Math.random() * 6.283;
+          for (var k = 0; k < 8; k++) { var aa = a0 + k * 0.785; if (blockedI(p.pos.x + Math.sin(aa) * 0.9, p.pos.z + Math.cos(aa) * 0.9, 0.3)) { cs.face = aa; break; } }
+        } else moveHuman(p, dt, dx, dz, p.speed, 8);
+      }
+    }
+    p.pos.y = 0;
+    p.mesh.position.set(p.pos.x, 0, p.pos.z);
+    p.mesh.rotation.y = p.yaw;
+    poseHuman(p, dt, p.curSpeed);
+  }
+  function updateInterior(dt) {
+    IN.holdT -= dt; if (IN.holdT <= 0) { IN.holdT = 0.5; holdVehicles(); }
+    if (crimeCool > 0) crimeCool -= dt;
+    for (var i = IN.npcs.length - 1; i >= 0; i--) updateIntNpc(IN.npcs[i], dt);
+    updatePickups(dt);
+  }
+
+  function onIntEnter(d) {
+    try {
+      var id = d && d.id; if (!id) return;
+      if (IN.id) onIntExit();
+      var rec = findInterior(id);
+      IN.id = id; IN.rec = rec; IN.kind = (d && d.kind) || (rec && rec.kind) || 'convenience'; IN.robbed = false; IN.holdT = 0; IN.sawState = S.interior === id;
+      pauseOutside();
+      spawnInteriorNpcs(id, rec);
+    } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[ai] interiorEnter', e); }
+  }
+  function onIntExit() {
+    if (!IN.id) return;
+    try { clearInteriorNpcs(); } catch (e) {}
+    try { restoreOutside(); } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[ai] interiorExit', e); }
+    IN.id = null; IN.kind = null; IN.rec = null; IN.robbed = false; IN.sawState = false;
+  }
+  function pollInterior() {
+    var cur = S.interior || null;
+    if (cur && IN.id !== cur) onIntEnter({ id: cur });
+    else if (IN.id && cur === IN.id) IN.sawState = true;
+    else if (IN.id && !cur && IN.sawState) onIntExit();
+  }
+
   function init(game) {
     if (inited) return;
     inited = true;
@@ -3816,6 +4145,8 @@
       Game.on('settingsChanged', onSettings);
       Game.on('wantedChanged', onWantedChanged);
       Game.on('playerRespawn', onRespawn);
+      Game.on('interiorEnter', onIntEnter);
+      Game.on('interiorExit', onIntExit);
       Game.on('playerDied', function () { heat = 0; lostT = 0; hideT = 0; bustT = 0; S.search = null; });
     }
   }
@@ -3825,6 +4156,8 @@
     if (S.running === false) return;
     if (!plr().pos) return;
     frame++; clock += dt;
+    pollInterior();
+    if (IN.id) { updateInterior(dt); return; }
     if (postCool > 0) postCool -= dt;
     managePeds(dt);
     manageGators(dt);
@@ -3877,6 +4210,10 @@
     poseHuman: poseHuman,
     nearestInteractable: nearestInteractable,
     interact: interact,
+    spawnInteriorNpcs: function (id, interior) { return spawnInteriorNpcs(id, interior); },
+    clearInteriorNpcs: clearInteriorNpcs,
+    get interiorId() { return IN.id; },
+    get interiorNpcs() { return IN.npcs; },
     react: function (id, type, dur) { var p = findPedById(id); if (p) startReact(p, type, dur || 2); return !!p; },
     changeRep: repChange,
     setLod: setLod

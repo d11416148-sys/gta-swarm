@@ -455,7 +455,8 @@
       else if (P && P.aiming) an = 4;
       else if (locSpeed > 5) an = 2;
       else if (locSpeed > 0.4) an = 1;
-      o = { t: 's', p: [r2(st.pos.x), r2(st.pos.y), r2(st.pos.z)], yaw: r2(st.yaw), an: an, wp: wp, hp: Math.round(clamp(num(st.hp, 100), 0, 100)), veh: null, sw: !!(P && P.swimming) };
+      var np = st.netPos || null; // v8.1: while inside an interior, others see us standing at the door
+      o = { t: 's', p: np ? [r2(np.x), r2(st.pos.y), r2(np.z)] : [r2(st.pos.x), r2(st.pos.y), r2(st.pos.z)], yaw: r2(np && np.yaw != null ? np.yaw : st.yaw), an: an, wp: wp, hp: Math.round(clamp(num(st.hp, 100), 0, 100)), veh: null, sw: !!(P && P.swimming) };
     }
     return o;
   }

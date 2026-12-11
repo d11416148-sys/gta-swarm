@@ -251,3 +251,24 @@ Contracts (all additive; keep v5–v7 ones; multiplayer protocol unchanged; save
 - Phone (Systems): ≥ 6 new apps (e.g. 相機/相簿(截圖存 localStorage), 音樂/電台點播, 天氣, 計算機, 備忘錄/任務紀錄, 外送/叫車(呼叫計程車或叫載具到自己位置), 股票/加密幣小遊戲(模擬、純虛構), 小遊戲(貪食蛇/記憶)、銀行轉帳(模擬)、通訊錄打電話給 NPC 觸發劇情/買武器快遞).
 - Systems also adds: inventory of items (飲料/零食/工具/鑰匙卡/開鎖器等 with use), shop browsing (gun shop catalog UI with preview + 確定購買, snack shop menu), more activities/mini-games (e.g. 搶劫小店、飛車追逐、釣魚、跳傘? 保鑣護送、賭場小遊戲(純虛構籌碼)、運動(慢跑/拳擊擂台)), rep system, and clearly fun side content; all with Chinese text and persistence.
 - World/Chars visual bar: "better than Minecraft" = clearly more refined than blocky: smooth/bevelled shapes, many sub-parts, canvas textures with detail/normal-ish shading, faces/eyes/hair styles/clothes layers/accessories for people (heads not boxes; hands with fingers/gloves; shoes; cloth folds via geometry; skin tones; body type variety; ped idle/gesture animations), richer vehicles shared with Arms only for audio/weapons; world: facade materials with trim/cornices/windows with frames and reflections, interiors visible through shop windows (cheap fake interior planes), roads with cracks/patches/manholes, props (cars parked, trash, plants, signs, fences), trees with real foliage clusters, grass blades near player, water, sky.
+
+# v8.1 ADDENDUM — 可進入的室內場景（World / Chars / Systems 三個代理）
+目標：商店、槍店、服飾店、咖啡廳、安全屋都能「走進去」，內有細緻擺設，像 GTA。做法＝「口袋室內」：每個室內蓋在地圖外的遠處（例如 x = 3000 + i*100, z = 3000，地板 y=0），同一個 scene，進入時把玩家傳送過去、隱藏外面城市以省效能，離開時傳回門口。全部繁體中文、程序化資產、保留既有 API 與存檔相容、多人協定不變（在室內時對其他玩家視為隱藏或留在門口，見下）。
+Ownership：World = js/world.js（+ main.js 如需）；Chars = js/ai.js；Systems = js/story.js、js/ui.js。互不改對方檔案。
+**World API（World 實作）**
+- `Game.world.interiors` → `[{id, kind:'convenience'|'gun'|'clothes'|'cafe'|'gas'|'safehouse', nameZh, doorOutside:{x,z,yaw}, spawn:{x,z,yaw} (室內入口內側), exit:{x,z} (室內門口觸發點), counter:{x,z}|null, wardrobe:{x,z}|null (服飾店試衣間/鏡子), bed:{x,z}|null, owner?}]`，涵蓋現有 `Game.world.shops` 與 `Game.world.safehouses` 的每一個 id（id 相同，shop/safehouse 的 id 即 interior id）。
+- `Game.world.enterInterior(id)` → boolean：傳送玩家（改 `Game.state.player.pos`／yaw，速度歸零）、隱藏外部城市群組（建築/路面/樹/草/天空雲等，保留天空與光源）、顯示該室內、設定室內光照（暖色點光源 1–3 盞，不得增加過多繪製呼叫）、設 `Game.state.interior = id`、`emit('interiorEnter',{id,kind})`。`Game.world.exitInterior()` → 反向，傳回 `doorOutside`、還原可見性、`Game.state.interior = null`、`emit('interiorExit',{id})`。`Game.world.currentInterior()` → id|null。進入／離開時 emit 前後各至少延遲 1 幀確保 UI 淡入淡出。
+- 室內碰撞：牆、櫃檯、貨架、家具要有 collider（與城市同一套 collider 機制，必要時提供 `Game.world.addColliders/removeColliders`）；室內地板 y=0、天花板、可見的門框；室內不得有車輛、雨、風。
+- 各類擺設（程序化、共用幾何與材質、靜態網格合併，每個室內 ≤ 25 個繪製呼叫、≤ 6 萬頂點，同時只建立／顯示目前進入的那一間，其餘延遲建置或隱藏）：便利商店（貨架＋商品色塊、冷藏櫃、櫃檯＋收銀機、雜誌架、燈管）；槍店（牆面武器陳列、玻璃櫃台、靶紙、霓虹招牌）；服飾店（衣架、模特兒、試衣間布簾、整面鏡子［可用 Reflector 或簡單鏡面材質，效能優先］）；咖啡廳（吧台、咖啡機、桌椅、菜單板）；加油站商店；安全屋公寓（床、沙發、電視［動態畫面用 canvas 小動畫］、書桌、衣櫃、窗外夜景、廚房）。
+- 室內與室外「重疊」問題：室外門口維持現狀（假內裝窗），門前要有可辨識的進入點（地面標記與 `Game.world.interiors[i].doorOutside`）。
+**State / events（共用）**：`Game.state.interior`（id|null）；事件 `interiorEnter`、`interiorExit`。
+**Chars API（Chars 實作，ai.js）**
+- 監聽 `interiorEnter/Exit`：進入時暫停並隱藏所有室外路人／警察／幫派／交通／動物（不銷毀，保留狀態），離開時恢復；通緝中的警察在玩家進入室內時停止追擊計時（且 Systems 會在通緝>0 時禁止進入，雙重保險）。
+- 室內店員／顧客 NPC：`Game.ai.spawnInteriorNpcs(id, interior)`（由 ai.js 自行監聽 interiorEnter 呼叫即可）在櫃檯後放 1 位店員（kind:'shopkeeper'，沿用既有模型、制服變化），咖啡廳/服飾店另放 0–2 位顧客（會走動／看貨架）；`nearestInteractable` 要能回傳店員（actions：打招呼、聊天、購物（emit `shopOpen` 事件，payload 含 interior id）、搶劫（沿用既有搶劫邏輯，成功/失敗都要合理，室內搶劫可獲現金但會產生 2 星通緝並強制把玩家留在室內，需 exitInterior 後才有警察出現）。離開時移除。
+**Systems（story.js、ui.js）**
+- 進入：玩家站在 `doorOutside` 範圍內，且通緝=0、不在載具/船上時，顯示提示「按 F 進入：<店名>」（若通緝>0 顯示「先甩掉警察」）；按 F → 黑幕淡出 → `world.enterInterior` → 淡入；室內顯示店名橫幅（類似區域名稱）。離開：站在 `exit` 範圍按 F。ESC/暫停選單在室內仍可用；手機照常可用。
+- 室內購物：走到 `counter` 附近按 Y（或與店員互動選「購物」）開對應店面板（既有 openShopUI／槍店目錄／試衣間 UI；服飾店在 `wardrobe` 鏡子前按 Y 開試衣間，試穿預覽照舊）；既有「在門口直接開店」的流程改為：商店類型必須先進入室內才能購物（為相容保留 fallback：若 `Game.world.enterInterior` 不存在就沿用舊行為）。
+- 安全屋：在 `bed` 按 Y 可睡覺（快轉時間並存檔，既有存檔邏輯）；衣櫃（若有 wardrobe）可換已購買的衣服。
+- 存檔：不得把「在室內」存進存檔；讀檔一律從門口外開始（`Game.state.interior=null`）。多人：進入室內時對 net 的位置廣播維持門口外座標（呼叫 `Game.net`既有 API 或直接把 Game.state.player.pos 暫存門口——請 Systems 於進入時把 `Game.state.player.netPos` 設為門口座標並回報給總指揮，net.js 不由三人修改）。
+- 地圖／小地圖：室內時小地圖顯示「室內」字樣並隱藏城市（或顯示簡單室內平面圖）。
+驗證：每個代理自己用無頭 Chrome／本機伺服器（PORT 分別用 8121/8122/8123，用完自己停）；`node --check js/*.js`；`tests/*.js` 全過；進出 ≥ 20 次無洩漏（draw calls、geometry、記憶體穩定）、室內繪製呼叫 ≤ 80 總計、室外繪製呼叫回復到進入前。
