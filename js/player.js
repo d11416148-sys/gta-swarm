@@ -20,7 +20,7 @@
     pistol: { start: 120, cap: 300, pack: 36 }, smg: { start: 210, cap: 480, pack: 60 }, shell: { start: 36, cap: 80, pack: 16 },
     rifle: { start: 0, cap: 360, pack: 60 }, sniper: { start: 0, cap: 50, pack: 10 }, gren: { start: 0, cap: 16, pack: 4 },
     rocket: { start: 0, cap: 8, pack: 2 }, fuel: { start: 0, cap: 400, pack: 100 },
-    grenade: { start: 0, cap: 12, pack: 3 }, smoke: { start: 0, cap: 10, pack: 3 }, flash: { start: 0, cap: 10, pack: 3 },
+    grenade: { start: 3, cap: 12, pack: 3 }, smoke: { start: 0, cap: 10, pack: 3 }, flash: { start: 0, cap: 10, pack: 3 },
     molotov: { start: 0, cap: 10, pack: 3 }, syringe: { start: 0, cap: 6, pack: 2 }
   };
   var WDEFS = [];
@@ -37,7 +37,7 @@
   wdef({ id: 'smg', name: '衝鋒槍', type: 'smg', slot: 3, cls: 'smg', owned: true, ammoKey: 'smg', clip: 30, max: 30, auto: true, delay: 0.075, reload: 1.7, dmg: 14, vdmg: 9, spread: 0.02, recoil: 0.009, shake: 0.07, mz: -0.46, tracer: 0xffd070, flash: 0.75, price: 600, ammoPrice: 120 });
   wdef({ id: 'shotgun', name: '霰彈槍', type: 'shotgun', slot: 4, cls: 'shotgun', owned: true, ammoKey: 'shell', clip: 6, max: 6, delay: 0.95, reload: 2.3, dmg: 14, vdmg: 10, pellets: 6, spread: 0.07, recoil: 0.07, shake: 0.32, mz: -0.72, tracer: 0xffb060, flash: 1.5, range: 70, price: 700, ammoPrice: 100 });
   // v8 melee
-  wdef({ id: 'bat', name: '棒球棒', kind: 'melee', melee: true, type: 'melee', slot: 1, cls: 'bat', delay: 0.62, dmg: 48, vdmg: 30, reach: 2.5, arc: 1.0, swing: 0.46, price: 120, shake: 0.12 });
+  wdef({ id: 'bat', name: '棒球棒', kind: 'melee', melee: true, type: 'melee', slot: 1, cls: 'bat', owned: true, delay: 0.62, dmg: 48, vdmg: 30, reach: 2.5, arc: 1.0, swing: 0.46, price: 120, shake: 0.12 });
   wdef({ id: 'machete', name: '開山刀', kind: 'melee', melee: true, type: 'melee', slot: 1, cls: 'machete', delay: 0.42, dmg: 62, vdmg: 22, reach: 2.2, arc: 1.1, swing: 0.34, price: 180, shake: 0.1 });
   wdef({ id: 'crowbar', name: '撬棍', kind: 'melee', melee: true, type: 'melee', slot: 1, cls: 'crowbar', delay: 0.54, dmg: 52, vdmg: 40, reach: 2.3, arc: 0.8, swing: 0.4, price: 100, shake: 0.12 });
   // v8 guns
@@ -49,7 +49,7 @@
   wdef({ id: 'rocket', name: '火箭筒', kind: 'launcher', type: 'heavy', slot: 5, cls: 'rocket', ammoKey: 'rocket', clip: 1, max: 1, delay: 1.0, reload: 2.6, dmg: 260, vdmg: 700, spread: 0.0, recoil: 0.07, shake: 0.5, mz: -0.55, flash: 1.6, range: 220, price: 4500, ammoPrice: 800, speed: 48, grav: 0, fuse: 5, R: 13 });
   wdef({ id: 'flamer', name: '火焰噴射器', kind: 'flame', type: 'heavy', slot: 5, cls: 'flamer', ammoKey: 'fuel', clip: 100, max: 100, auto: true, delay: 0.045, reload: 3.0, dmg: 6, vdmg: 14, spread: 0.07, recoil: 0.0, shake: 0.05, mz: -0.5, flash: 0, range: 11, price: 2600, ammoPrice: 300 });
   // throwables / gadget
-  wdef({ id: 'grenade', name: '手榴彈', kind: 'throw', type: 'throw', slot: 6, cls: 'grenade', ammoKey: 'grenade', clip: 1, max: 1, delay: 0.9, reload: 0.5, dmg: 170, vdmg: 320, shake: 0.1, price: 80, ammoPrice: 240, fuse: 3.0, R: 8.5 });
+  wdef({ id: 'grenade', name: '手榴彈', kind: 'throw', type: 'throw', slot: 6, cls: 'grenade', owned: true, ammoKey: 'grenade', clip: 1, max: 1, delay: 0.9, reload: 0.5, dmg: 170, vdmg: 320, shake: 0.1, price: 80, ammoPrice: 240, fuse: 3.0, R: 8.5 });
   wdef({ id: 'smoke', name: '煙霧彈', kind: 'throw', type: 'throw', slot: 6, cls: 'smoke', ammoKey: 'smoke', clip: 1, max: 1, delay: 0.9, reload: 0.5, dmg: 0, vdmg: 0, shake: 0, price: 40, ammoPrice: 120, fuse: 1.4, R: 7 });
   wdef({ id: 'flashbang', name: '閃光彈', kind: 'throw', type: 'throw', slot: 6, cls: 'flash', ammoKey: 'flash', clip: 1, max: 1, delay: 0.9, reload: 0.5, dmg: 0, vdmg: 0, shake: 0, price: 60, ammoPrice: 180, fuse: 1.6, R: 16 });
   wdef({ id: 'molotov', name: '燃燒瓶', kind: 'throw', type: 'throw', slot: 6, cls: 'molotov', ammoKey: 'molotov', clip: 1, max: 1, delay: 0.9, reload: 0.5, dmg: 0, vdmg: 0, shake: 0, price: 50, ammoPrice: 150, fuse: 6, R: 3.6 });
